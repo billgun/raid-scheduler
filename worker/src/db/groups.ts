@@ -38,7 +38,7 @@ export async function getGroupById(db: D1Database, id: number): Promise<Group | 
 }
 
 /** Every group with whether this Discord user is a member. Groups are few, so the caller filters in code. */
-export async function listGroupsForUser(db: D1Database, discordUserId: string): Promise<(Group & { joined: boolean })[]> {
+export async function listGroupsForUser(db: D1Database, discordUserId: string): Promise<(Group & { joined: boolean; memberId: number | null })[]> {
   const { results } = await db
     .prepare(
       `SELECT g.*, m.id AS member_id FROM groups g
@@ -47,7 +47,7 @@ export async function listGroupsForUser(db: D1Database, discordUserId: string): 
     )
     .bind(discordUserId)
     .all<GroupRow & { member_id: number | null }>();
-  return results.map((r) => ({ ...rowToGroup(r), joined: r.member_id !== null }));
+  return results.map((r) => ({ ...rowToGroup(r), joined: r.member_id !== null, memberId: r.member_id }));
 }
 
 export async function getGroupByGuild(db: D1Database, guildId: string): Promise<Group | null> {

@@ -1,6 +1,6 @@
 import type { Context } from "hono";
 import { getGroupById, listGroupsForUser } from "../db/groups";
-import { getMember, upsertMemberWithKey } from "../db/members";
+import { getMember, noteLeader, upsertMemberWithKey } from "../db/members";
 import type { Deps } from "../app";
 import { canJoin } from "../lib/join";
 import { generateKey, hashKey } from "../lib/keys";
@@ -23,13 +23,30 @@ const label = (g: { id: number; name: string | null }) => g.name ?? `Static ${g.
  * GET /api/statics: statics the caller can use. A group is listed when its server is in the list read at
  * sign-in (joinable), or when the caller is already a member (joined, even if the list is stale).
  */
-export async function listStaticsHandler(c: C) {
+export async function listStaticsHandler(c: C, deps: Deps) {
   const session = c.get("session")!;
   const guildIds = sessionGuildIds(session.guildsJson);
   const rows = await listGroupsForUser(c.env.DB, session.discordUserId);
-  const statics = rows
-    .filter((g) => g.joined || guildIds.has(g.guildId))
-    .map((g) => ({ groupId: g.id, name: label(g), joined: g.joined }));
+  const visible = rows.filter((g) => g.joined || guildIds.has(g.guildId));
+  // Leader is a live role check, so only joined statics are looked up, in parallel. A failed or null lookup is
+  // "not a leader" for that row; it never fails the list.
+  const statics = await Promise.all(
+    visible.map(async (g) => {
+      let isLeader = false;
+      if (g.joined && g.memberId !== null) {
+        try {
+          const roles = await deps.discord.getMemberRoles(g.guildId, session.discordUserId);
+          if (roles !== null) {
+            isLeader = roles.includes(g.leaderRoleId);
+            await noteLeader(c.env.DB, g.memberId, isLeader); // display-only cache
+          }
+        } catch {
+          isLeader = false;
+        }
+      }
+      return { groupId: g.id, name: label(g), joined: g.joined, isLeader };
+    }),
+  );
   return c.json({ statics });
 }
 

@@ -61,7 +61,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
   app.post("/auth/signout-all", (c) => signOutAllHandler(c, deps));
 
   // Routes about the account, not one static: a session is enough. Registered before the per-static middleware.
-  app.get("/api/statics", requireSession(deps.now), listStaticsHandler);
+  app.get("/api/statics", requireSession(deps.now), (c) => listStaticsHandler(c, deps));
   app.post("/api/statics/:groupId/join", requireSession(deps.now), (c) => joinStaticHandler(c, deps));
 
   app.use("/api/*", requireMember(deps.now));

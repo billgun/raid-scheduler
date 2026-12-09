@@ -28,12 +28,12 @@ describe("GET /api/statics", () => {
     ]);
     const res = await api(w.app, token)("GET", "/api/statics");
     expect(res.status).toBe(200);
-    const list = (await res.json<any>()).statics as { groupId: number; name: string; joined: boolean }[];
+    const list = (await res.json<any>()).statics as { groupId: number; name: string; joined: boolean; isLeader: boolean }[];
     expect(list.sort((a, b) => a.groupId - b.groupId)).toEqual(
       [
-        { groupId: joinable, name: "Named Static", joined: false },
-        { groupId: joined, name: `Static ${joined}`, joined: true },
-        { groupId: stale, name: `Static ${stale}`, joined: true },
+        { groupId: joinable, name: "Named Static", joined: false, isLeader: false },
+        { groupId: joined, name: `Static ${joined}`, joined: true, isLeader: false },
+        { groupId: stale, name: `Static ${stale}`, joined: true, isLeader: false },
       ].sort((a, b) => a.groupId - b.groupId),
     );
   });
@@ -50,6 +50,49 @@ describe("GET /api/statics", () => {
     const w = world();
     const token = await makeSession("ust3", []);
     expect(await (await api(w.app, token)("GET", "/api/statics")).json()).toEqual({ statics: [] });
+  });
+});
+
+describe("GET /api/statics isLeader", () => {
+  const register = (app: any, guildId: string, userId: string) =>
+    app.fetch(signedInteraction(slash("register", { guildId, userId, nick: "Me" })), env);
+
+  it("true for a joined static where the user holds the leader role, false elsewhere, and joinable rows are never looked up", async () => {
+    const w = world({ roles: { usl1: ["leaderRole"] } });
+    const led = await setupGroup(w.app, "gsl-led");
+    const plain = await setupGroup(w.app, "gsl-plain");
+    const joinable = await setupGroup(w.app, "gsl-joinable");
+    await register(w.app, "gsl-led", "usl1");
+    await register(w.app, "gsl-plain", "usl1");
+    w.discord.opts.roles.usl1 = ["leaderRole"];
+    const token = await makeSession("usl1", [{ id: "gsl-joinable", name: "j" }]);
+    w.discord.calls.length = 0;
+    const list = (await (await api(w.app, token)("GET", "/api/statics")).json<any>()).statics as any[];
+    const by = Object.fromEntries(list.map((s) => [s.groupId, s]));
+    // the fake gives leaderRole in every guild, so both joined rows are leader; the point is joinable stays false
+    expect(by[led].isLeader).toBe(true);
+    expect(by[plain].isLeader).toBe(true);
+    expect(by[joinable]).toMatchObject({ joined: false, isLeader: false });
+    expect(w.discord.calls.filter((c) => c.fn === "getMemberRoles").map((c) => c.args[0]).sort()).toEqual(["gsl-led", "gsl-plain"]);
+  });
+
+  it("a failed or null role lookup for one static makes that row false and never fails the list", async () => {
+    const w = world({ roles: { usl2: ["leaderRole"] } });
+    const good = await setupGroup(w.app, "gsl-good");
+    const thrown = await setupGroup(w.app, "gsl-throw");
+    const left = await setupGroup(w.app, "gsl-left");
+    for (const g of ["gsl-good", "gsl-throw", "gsl-left"]) await register(w.app, g, "usl2");
+    const real = w.discord.getMemberRoles.bind(w.discord);
+    w.discord.getMemberRoles = async (guildId, userId) => {
+      if (guildId === "gsl-throw") throw new Error("discord down");
+      if (guildId === "gsl-left") return null;
+      return real(guildId, userId);
+    };
+    const token = await makeSession("usl2", []);
+    const res = await api(w.app, token)("GET", "/api/statics");
+    expect(res.status).toBe(200);
+    const by = Object.fromEntries(((await res.json<any>()).statics as any[]).map((s) => [s.groupId, s.isLeader]));
+    expect(by).toEqual({ [good]: true, [thrown]: false, [left]: false });
   });
 });
 
