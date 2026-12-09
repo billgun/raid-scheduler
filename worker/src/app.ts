@@ -1,6 +1,7 @@
 ﻿import { Hono } from "hono";
 import type { DiscordApi } from "./discord/rest";
 import { DiscordError } from "./discord/rest";
+import type { DiscordOAuth } from "./discord/oauth";
 import { handleCommand, type Interaction } from "./discord/interactions";
 import { apiError, requireMember, type AppEnv } from "./api/auth";
 import { meHandler } from "./api/me";
@@ -10,6 +11,10 @@ import { putAvailabilityHandler, weekHandler } from "./api/week";
 
 export type Deps = {
   discord: DiscordApi;
+  /** Sign-in. Production always supplies it; the login routes fail closed when it is missing. */
+  oauth?: DiscordOAuth;
+  /** Unix milliseconds. Injectable so expiry can be tested. */
+  now?: () => number;
   verify: (body: string, sig: string, ts: string) => Promise<boolean>;
 };
 

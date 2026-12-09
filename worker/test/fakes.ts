@@ -1,5 +1,6 @@
 ﻿import type { DiscordApi } from "../src/discord/rest";
 import { DiscordError } from "../src/discord/rest";
+import type { DiscordOAuth } from "../src/discord/oauth";
 
 export type FakeOpts = {
   /** roles per user id; null = user is not in the guild. Unlisted users have no roles. */
@@ -106,3 +107,55 @@ export async function registerKey(
   return r.data.content.match(/`([A-Za-z0-9_-]{43})`/)[1];
 }
 
+export type FakeOAuthOpts = {
+  user?: { id: string; username: string; globalName: string | null };
+  guilds?: { id: string; name: string }[];
+  failExchange?: boolean;
+  failUser?: boolean;
+  failGuilds?: boolean;
+  failRevoke?: boolean;
+};
+
+export type FakeOAuth = DiscordOAuth & {
+  calls: { fn: string; args: unknown[] }[];
+  opts: Required<FakeOAuthOpts>;
+  count(fn: string): number;
+};
+
+/** Stands in for Discord's OAuth2: every code is accepted unless failExchange is set. */
+export function fakeOAuth(o: FakeOAuthOpts = {}): FakeOAuth {
+  const opts: Required<FakeOAuthOpts> = {
+    user: o.user ?? { id: "u1", username: "alexu", globalName: "Alex" },
+    guilds: o.guilds ?? [],
+    failExchange: o.failExchange ?? false,
+    failUser: o.failUser ?? false,
+    failGuilds: o.failGuilds ?? false,
+    failRevoke: o.failRevoke ?? false,
+  };
+  const calls: FakeOAuth["calls"] = [];
+  const rec = (fn: string, ...args: unknown[]) => calls.push({ fn, args });
+  return {
+    calls,
+    opts,
+    count: (fn) => calls.filter((c) => c.fn === fn).length,
+    async exchangeCode(code, redirectUri) {
+      rec("exchangeCode", code, redirectUri);
+      if (opts.failExchange) throw new DiscordError(400);
+      return { accessToken: "access-token-1" };
+    },
+    async getUser(accessToken) {
+      rec("getUser", accessToken);
+      if (opts.failUser) throw new DiscordError(401);
+      return opts.user;
+    },
+    async getGuilds(accessToken) {
+      rec("getGuilds", accessToken);
+      if (opts.failGuilds) throw new DiscordError(401);
+      return opts.guilds;
+    },
+    async revoke(accessToken) {
+      rec("revoke", accessToken);
+      if (opts.failRevoke) throw new DiscordError(400);
+    },
+  };
+}

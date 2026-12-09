@@ -4,6 +4,8 @@
   announceChannelId: string;
   leaderRoleId: string;
   announcePost: boolean;
+  /** The Discord server's name, learned at sign-in (null until someone signs in). */
+  name: string | null;
   /** If set, only members holding this role may register. */
   raiderRoleId: string | null;
 };
@@ -14,6 +16,7 @@ type GroupRow = {
   announce_channel_id: string;
   leader_role_id: string;
   announce_post: number;
+  name?: string | null;
   raider_role_id: string | null;
 };
 
@@ -24,6 +27,7 @@ export function rowToGroup(r: GroupRow): Group {
     announceChannelId: r.announce_channel_id,
     leaderRoleId: r.leader_role_id,
     announcePost: r.announce_post === 1,
+    name: r.name ?? null,
     raiderRoleId: r.raider_role_id,
   };
 }
