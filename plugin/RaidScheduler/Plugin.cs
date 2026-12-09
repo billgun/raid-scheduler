@@ -20,8 +20,9 @@ public sealed class Plugin : IDalamudPlugin
     readonly WindowSystem windows = new("RaidScheduler");
     readonly ConfigWindow configWindow;
     readonly MainWindow mainWindow;
+    readonly ConfirmDialog confirmDialog;
 
-    public Plugin(IDalamudPluginInterface pluginInterface, ICommandManager commands)
+    public Plugin(IDalamudPluginInterface pluginInterface, ICommandManager commands, IDataManager dataManager)
     {
         this.pluginInterface = pluginInterface;
         this.commands = commands;
@@ -34,9 +35,11 @@ public sealed class Plugin : IDalamudPlugin
         var api = new ApiClient(http, () => (config.ServerUrl, config.MemberKey));
 
         configWindow = new ConfigWindow(config, api);
-        mainWindow = new MainWindow(config, api);
+        confirmDialog = new ConfirmDialog(api, new DutyList(dataManager));
+        mainWindow = new MainWindow(config, api, confirmDialog);
         windows.AddWindow(configWindow);
         windows.AddWindow(mainWindow);
+        windows.AddWindow(confirmDialog);
 
         commands.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
