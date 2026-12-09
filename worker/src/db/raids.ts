@@ -41,6 +41,27 @@ export async function listRaidsOverlapping(
   return results.map(rowToRaidSummary);
 }
 
+export type OverviewRaid = RaidSummary & { groupId: number };
+
+/** Confirmed raids overlapping [from, to) in every static this Discord user has joined: one query, no Discord calls. */
+export async function listConfirmedRaidsForUser(
+  db: D1Database,
+  discordUserId: string,
+  from: number,
+  to: number,
+): Promise<OverviewRaid[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT r.* FROM raids r
+       JOIN members m ON m.group_id = r.group_id
+       WHERE m.discord_user_id = ? AND r.status = 'confirmed' AND r.start_slot < ? AND r.end_slot > ?
+       ORDER BY r.group_id, r.start_slot, r.id`,
+    )
+    .bind(discordUserId, to, from)
+    .all<RaidRow & { group_id: number }>();
+  return results.map((r) => ({ ...rowToRaidSummary(r), groupId: r.group_id }));
+}
+
 export type Raid = RaidSummary & { groupId: number; discordMessageId: string | null };
 
 export async function getRaid(db: D1Database, groupId: number, id: number): Promise<Raid | null> {

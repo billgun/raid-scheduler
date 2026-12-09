@@ -8,7 +8,7 @@ export const MAX_RANGE = 336;
 const isInt = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v);
 
 /** Returns an error response, or null when [from, to) is a valid range. */
-function checkRange(c: Context<AppEnv>, from: unknown, to: unknown): Response | null {
+export function checkRange(c: Context<AppEnv>, from: unknown, to: unknown): Response | null {
   if (!isInt(from) || !isInt(to)) {
     return c.json(apiError("invalid_range", "`from` and `to` must be integers."), 400);
   }
