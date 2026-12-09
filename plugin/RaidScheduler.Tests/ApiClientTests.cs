@@ -244,3 +244,79 @@ public class ApiClientTests
         Assert.Equal(new ApiError(409, "raid_over", "This raid has already ended."), r.Error);
     }
 }
+
+public class RedesignClientTests
+{
+    static (ApiClient client, FakeHandler handler) Make(long? staticId = 7)
+    {
+        var h = new FakeHandler();
+        return (new ApiClient(new HttpClient(h), () => ("https://x.test", "TOKEN", staticId)), h);
+    }
+
+    [Fact]
+    public async Task OverviewIsASessionCallWithTheRangeAndParsesRaids()
+    {
+        var (c, h) = Make();
+        h.Body = """{"raids":[{"groupId":3,"id":9,"startSlot":100,"endSlot":103,"title":"prog","dutyName":null}]}""";
+        var r = await c.GetOverviewAsync(90, 200);
+        Assert.True(r.Ok);
+        Assert.Equal("GET", h.Method);
+        Assert.Equal("https://x.test/api/overview?from=90&to=200", h.Url);
+        Assert.Null(h.StaticHeader);
+        Assert.Equal(new OverviewRaid(3, 9, 100, 103, "prog", null), r.Value!.Raids[0]);
+    }
+
+    [Fact]
+    public async Task LeaveIsADeleteOnTheMembershipWithoutXStatic()
+    {
+        var (c, h) = Make();
+        h.Body = """{"groupId":3,"joined":false}""";
+        var r = await c.LeaveStaticAsync(3);
+        Assert.True(r.Ok);
+        Assert.True(r.Value);
+        Assert.Equal("DELETE", h.Method);
+        Assert.Equal("https://x.test/api/statics/3/membership", h.Url);
+        Assert.Null(h.StaticHeader);
+    }
+
+    [Fact]
+    public async Task LeaveReportsAWorkerError()
+    {
+        var (c, h) = Make();
+        h.Status = System.Net.HttpStatusCode.NotFound;
+        h.Body = """{"error":"not_found","message":"No such static."}""";
+        var r = await c.LeaveStaticAsync(99);
+        Assert.False(r.Ok);
+        Assert.Equal("not_found", r.Error!.Code);
+    }
+
+    [Fact]
+    public async Task StaticsCarryIsLeaderAndAMissingFlagMeansFalse()
+    {
+        var (c, h) = Make();
+        h.Body = """{"statics":[{"groupId":1,"name":"A","joined":true,"isLeader":true},{"groupId":2,"name":"B","joined":false}]}""";
+        var r = await c.GetStaticsAsync();
+        Assert.True(r.Value!.Statics[0].IsLeader);
+        Assert.False(r.Value.Statics[1].IsLeader);
+    }
+
+    [Fact]
+    public async Task WeekMembersCarryIsLeader()
+    {
+        var (c, h) = Make();
+        h.Body = """{"me":1,"members":[{"id":1,"displayName":"A","isLeader":true},{"id":2,"displayName":"B","isLeader":false}],"mine":[],"availability":{},"raids":[]}""";
+        var r = await c.GetWeekAsync(0, 10);
+        Assert.True(r.Value!.Members[0].IsLeader);
+        Assert.False(r.Value.Members[1].IsLeader);
+    }
+
+    [Fact]
+    public async Task JoinStillParsesTheWorkersAnswerThatHasNoIsLeader()
+    {
+        var (c, h) = Make();
+        h.Body = """{"groupId":3,"name":"Static 3","joined":true}""";
+        var r = await c.JoinStaticAsync(3);
+        Assert.True(r.Ok);
+        Assert.False(r.Value!.IsLeader);
+    }
+}

@@ -8,7 +8,8 @@ public sealed record MeResponse(
     long MemberId, string DisplayName, long GroupId, bool IsLeader, bool AnnouncePost, int MemberCount, int DmOnCount,
     bool NotifyChannel, bool NotifyDm);
 
-public sealed record MemberInfo(long Id, string DisplayName);
+/// <summary>IsLeader is a cached, display-only flag from the Worker (it can lag); it defaults to false when absent.</summary>
+public sealed record MemberInfo(long Id, string DisplayName, bool IsLeader = false);
 
 public sealed record RaidSummary(
     long Id, long StartSlot, long EndSlot, string? Title, string? DutyName, string Status);
@@ -35,6 +36,12 @@ public sealed record LoginStart(string LoginId, string Url);
 public sealed record SessionResponse(string Token, string DisplayName);
 
 /// <summary>A static the signed-in user can see: joined, or joinable because they are in its Discord server.</summary>
-public sealed record StaticInfo(long GroupId, string Name, bool Joined);
+/// <summary>IsLeader is checked live by the Worker for joined statics; the join answer omits it, so it defaults to false.</summary>
+public sealed record StaticInfo(long GroupId, string Name, bool Joined, bool IsLeader = false);
 
 public sealed record StaticsResponse(List<StaticInfo> Statics);
+
+/// <summary>A confirmed raid in one of the caller's joined statics (answer of GET /api/overview).</summary>
+public sealed record OverviewRaid(long GroupId, long Id, long StartSlot, long EndSlot, string? Title, string? DutyName);
+
+public sealed record OverviewResponse(List<OverviewRaid> Raids);

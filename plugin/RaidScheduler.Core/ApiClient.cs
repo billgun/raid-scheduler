@@ -97,6 +97,17 @@ public sealed class ApiClient
     public Task<ApiResult<StaticInfo>> JoinStaticAsync(long groupId) =>
         SendAsync<StaticInfo>(HttpMethod.Post, $"/api/statics/{groupId}/join", null, sendStatic: false);
 
+    /// <summary>Confirmed raids of every static I have joined that overlap [from, to) in UTC slots, in one call.</summary>
+    public Task<ApiResult<OverviewResponse>> GetOverviewAsync(long from, long to) =>
+        SendAsync<OverviewResponse>(HttpMethod.Get, $"/api/overview?from={from}&to={to}", null, sendStatic: false);
+
+    /// <summary>Leaves a static: my availability there is deleted, raids stay. True means I am no longer a member.</summary>
+    public async Task<ApiResult<bool>> LeaveStaticAsync(long groupId)
+    {
+        var r = await SendAsync<LeaveResponse>(HttpMethod.Delete, $"/api/statics/{groupId}/membership", null, sendStatic: false);
+        return r.Ok ? ApiResult<bool>.Success(!r.Value!.Joined) : ApiResult<bool>.Failure(r.Error!);
+    }
+
     /// <summary>Ends this session only.</summary>
     public async Task<ApiResult<bool>> SignOutAsync()
     {
@@ -112,6 +123,7 @@ public sealed class ApiClient
     }
 
     sealed record OkResponse(bool Ok);
+    sealed record LeaveResponse(long GroupId, bool Joined);
     sealed record ErrorBody(string? Error, string? Message);
 
     static ApiResult<T> Fail<T>(int status, string code, string message) =>
