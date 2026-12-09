@@ -86,6 +86,7 @@ Needs the new Worker deployed first (the new plugin rejects an old Worker's `/ap
 - [ ] A non-leader sees no Remind or Cancel.
 
 ### Several statics and the calendar
+- [ ] Restart the game (or reload the plugin) with two statics set up: the list is the same two entries, no blank "Static 1" has appeared, and the active static is unchanged.
 - [ ] Settings lists your statics. Add static creates a new entry; each has name, URL and key, a Test connection button and a Remove button. The active one cannot be removed, and at least one always remains.
 - [ ] Test connection works per static, and a key from one static is rejected when typed into another static's entry (it is only ever sent to its own URL).
 - [ ] With two or more statics the main window shows a picker. Choosing another reloads the grid, upcoming raids, leader controls and "My notifications" for that static, and the title shows its name.

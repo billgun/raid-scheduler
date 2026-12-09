@@ -23,8 +23,10 @@ public class Configuration : IPluginConfiguration
 
     public int Version { get; set; } = 2;
 
-    /// <summary>Every static you belong to. Never empty (see <see cref="GetActive"/>).</summary>
-    public List<StaticConfig> Statics { get; set; } = new() { new StaticConfig() };
+    /// <summary>Every static you belong to. Never empty after <see cref="Normalize"/>.</summary>
+    // Starts empty on purpose: Dalamud loads the saved file with Newtonsoft, which ADDS saved items to a list
+    // that already has some, so a default entry here would be duplicated at the front on every restart.
+    public List<StaticConfig> Statics { get; set; } = new();
 
     /// <summary>Which static the main window shows.</summary>
     public int ActiveIndex { get; set; }
