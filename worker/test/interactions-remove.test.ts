@@ -76,4 +76,34 @@ describe("/remove", () => {
     expect(await memberOf("grm5", "u2")).toBeNull();
     expect(await memberOf("grm5b", "u2")).not.toBeNull();
   });
+
+  it("removing someone who created a raid works and keeps the raid", async () => {
+    await registerKey(app, env, "grm6", "lead");
+    const key = await registerKey(app, env, "grm6", "u2");
+    const g = (await getGroupByGuild(env.DB, "grm6"))!;
+    const m = (await getMember(env.DB, g.id, "u2"))!;
+    await env.DB.prepare(
+      "INSERT INTO raids (group_id, start_slot, end_slot, status, created_by, created_at) VALUES (?, ?, ?, 'confirmed', ?, 0)",
+    ).bind(g.id, now + 10, now + 12, m.id).run();
+
+    const res = await remove("grm6", "lead", "u2");
+    expect(res.data.content).toContain("Removed");
+    expect(await memberOf("grm6", "u2")).toBeNull();
+    expect((await me(key)).status).toBe(401);
+    const raid = await env.DB.prepare("SELECT created_by FROM raids WHERE group_id = ?").bind(g.id).first<{ created_by: number | null }>();
+    expect(raid).not.toBeNull();
+    expect(raid!.created_by).toBeNull();
+  });
+
+  it("/unregister works for someone who created a raid", async () => {
+    await registerKey(app, env, "grm7", "u2");
+    const g = (await getGroupByGuild(env.DB, "grm7"))!;
+    const m = (await getMember(env.DB, g.id, "u2"))!;
+    await env.DB.prepare(
+      "INSERT INTO raids (group_id, start_slot, end_slot, status, created_by, created_at) VALUES (?, ?, ?, 'confirmed', ?, 0)",
+    ).bind(g.id, now + 10, now + 12, m.id).run();
+    const res = await send(slash("unregister", { guildId: "grm7", userId: "u2" }));
+    expect(res.data.content).toContain("unregistered");
+    expect(await memberOf("grm7", "u2")).toBeNull();
+  });
 });

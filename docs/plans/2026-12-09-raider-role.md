@@ -73,7 +73,7 @@
 
 ### Task 3: Release (needs Billy's go-ahead for each outward step)
 
-- [ ] `npx wrangler d1 migrations apply raid-scheduler --remote` (migration `0002`). Then verify with the CLI that the column exists, without printing secrets.
+- [ ] `npx wrangler d1 migrations apply raid-scheduler --remote` (migrations `0002` and `0003`; note the raids row count before and after, since `0003` rebuilds that table). Then verify with the CLI that the column exists, without printing secrets.
 - [ ] `npm run deploy` in `worker/`.
 - [ ] `npm run register` to publish the changed `/setup` and the new `/remove` to Discord.
 - [ ] Billy checks in Discord: `/setup` shows the new options; `/register` is refused without the role once one is set; `/remove` works for a leader and is refused for others.
