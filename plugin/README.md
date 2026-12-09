@@ -100,6 +100,9 @@ Needs the new Worker deployed first (the new plugin rejects an old Worker's `/ap
 - [ ] Clicking a single raid in All calendars opens that static. The < and > buttons change the week, Refresh reloads, and nothing is requested until you press something.
 - [ ] A static view shows "Best raid blocks this week": the raid length (1 to 5, default 3) and raid days per week (1 to 4, default 2) buttons change the list at once and are still set after a restart. Each block shows local times and "N of M free the whole block".
 - [ ] Marking yourself free and pressing Save updates the best blocks (the grid reloads after saving). Blocks in the past, in an hour nobody is free, or on top of a confirmed raid never appear.
+- [ ] Two suggested blocks never share an hour, even around midnight (a night such as 22:00 to 01:00 is suggested once).
+- [ ] After you Confirm a block, it disappears from the best blocks; after you Cancel that raid it comes back (the week reloads by itself unless you have unsaved grid edits).
+- [ ] Sign out while All calendars or Refresh list is still loading, then sign in as another account: no raids or statics of the old account appear.
 - [ ] As leader, each block has Confirm, which opens the confirm dialog with that start and end. As member there is no Confirm and the text says only the leader can confirm raids.
 - [ ] The Raiders list shows everyone, a crown by the leader(s) and "(you)" by you. A crown can lag until that person was last checked; it is display only.
 - [ ] As member, **Leave static** asks first (availability is deleted, rejoining starts empty). After Yes the static disappears from the list and All calendars opens. Leaders are not offered Leave.

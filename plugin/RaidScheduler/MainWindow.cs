@@ -48,6 +48,7 @@ public sealed class MainWindow : Window
     string? loadedFor;      // "token|static" of the last full load, so a sign-in change reloads and nothing else does
     long? cancelAskId;      // the raid whose "Cancel this raid?" question is showing
     long? remindAskId;      // the raid whose "Remind N members?" question is showing
+    string? refreshToken;   // the session a running statics refresh was started under
     string? notice;         // last outcome, e.g. "Raid posted." plus any DM failures
     bool showAll;           // the left column has "All calendars" selected instead of one static
     bool leaveAsk;          // "Leave this static?" is showing
@@ -201,7 +202,12 @@ public sealed class MainWindow : Window
         }
         ImGui.Separator();
         if (ImGui.Button("Join a static")) openStatics();
-        if (ImGui.Button("Refresh list")) { error = null; staticsRefresh.TryStart(api.GetStaticsAsync); }
+        if (ImGui.Button("Refresh list"))
+        {
+            error = null;
+            refreshToken = config.SessionToken;
+            staticsRefresh.TryStart(api.GetStaticsAsync);
+        }
 
         if (locked) ImGui.EndDisabled();
     }
@@ -234,6 +240,15 @@ public sealed class MainWindow : Window
         notice = "Raid posted." + DmFailedText(r);
         selection.Clear();
         StartUpcomingReload();
+        ReloadWeekForBlocks();
+    }
+
+    /// <summary>A confirmed or cancelled raid changes which blocks may be suggested: fetch the week again, unless
+    /// that would throw away unsaved grid edits (then the blocks update on the next Save or Refresh).</summary>
+    void ReloadWeekForBlocks()
+    {
+        if (grid is { IsDirty: true }) return;
+        StartLoad(full: false);
     }
 
     void StartUpcomingReload()
@@ -248,6 +263,7 @@ public sealed class MainWindow : Window
         error = null;
         notice = "Raid cancelled." + DmFailedText(r.Value!);
         StartUpcomingReload();
+        ReloadWeekForBlocks();
     }
 
     void OnUpcomingReloaded(ApiResult<WeekData> r)
@@ -326,6 +342,7 @@ public sealed class MainWindow : Window
 
     void OnStaticsRefreshed(ApiResult<StaticsResponse> r)
     {
+        if (!config.IsSignedIn || refreshToken != config.SessionToken) return; // answered for a sign-in that is gone
         if (!r.Ok) { error = config.Describe(r.Error!); return; }
         error = null;
         config.SetStatics(r.Value!.Statics); // keeps the joined ones, with who I lead

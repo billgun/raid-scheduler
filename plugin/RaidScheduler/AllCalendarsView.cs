@@ -16,7 +16,7 @@ sealed class AllCalendarsView
     static readonly Vector4 Ink = new(0.08f, 0.08f, 0.10f, 1f);
     static readonly Vector4 Empty = new(0.20f, 0.20f, 0.22f, 1f);
 
-    sealed record Loaded(ApiResult<OverviewResponse> Result, WeekWindow Window, VisibleHours Hours);
+    sealed record Loaded(ApiResult<OverviewResponse> Result, WeekWindow Window, VisibleHours Hours, int Generation, string Token);
 
     readonly Configuration config;
     readonly ApiClient api;
@@ -29,6 +29,7 @@ sealed class AllCalendarsView
     List<OverviewRaid> raids = new();
     IReadOnlyList<Overlap> overlaps = Array.Empty<Overlap>();
     string? error;
+    int generation;   // bumped by Reset, so an answer that arrives after a sign-out or a leave is dropped
 
     public AllCalendarsView(Configuration config, ApiClient api, Action<long> openStatic)
     {
@@ -42,6 +43,7 @@ sealed class AllCalendarsView
     /// <summary>Forgets everything shown (sign-out, left a static).</summary>
     public void Reset()
     {
+        generation++;
         viewDate = DateTime.Today;
         window = null;
         raids = new();
@@ -55,7 +57,10 @@ sealed class AllCalendarsView
         if (thisWeek) viewDate = DateTime.Today;
         var h = new VisibleHours(Math.Clamp(config.VisibleStartHour, 0, 23), Math.Clamp(config.VisibleEndHour, 0, 23));
         var w = WeekWindow.For(viewDate, Local, h.OverflowHours);
-        load.TryStart(async () => new Loaded(await api.GetOverviewAsync(w.From, w.To), w, h));
+        if (!load.IsRunning) load.TryTake(out _); // an old finished answer must not block this load
+        var gen = generation;
+        var token = config.SessionToken;
+        load.TryStart(async () => new Loaded(await api.GetOverviewAsync(w.From, w.To), w, h, gen, token));
     }
 
     string NameOf(long groupId)
@@ -68,7 +73,7 @@ sealed class AllCalendarsView
 
     public void Draw()
     {
-        if (load.TryTake(out var done) && done is not null)
+        if (load.TryTake(out var done) && done is not null && done.Generation == generation && done.Token == config.SessionToken)
         {
             if (done.Result.Ok)
             {

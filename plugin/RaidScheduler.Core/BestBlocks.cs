@@ -44,12 +44,17 @@ public static class BestBlocks
             if (!bestPerDay.TryGetValue(day, out var current) || Better(candidate, current)) bestPerDay[day] = candidate;
         }
 
-        return bestPerDay.Values
-            .OrderByDescending(v => v.Block.FreeAllBlock).ThenByDescending(v => v.Total).ThenBy(v => v.Block.StartSlot)
-            .Take(maxBlocks)
-            .Select(v => v.Block)
-            .OrderBy(b => b.StartSlot)
-            .ToList();
+        // Best first, but never two blocks that share an hour: a night that runs past midnight would otherwise be
+        // suggested twice (once per calendar day), and confirming both is refused as an overlap.
+        var chosen = new List<Block>();
+        foreach (var v in bestPerDay.Values
+                     .OrderByDescending(v => v.Block.FreeAllBlock).ThenByDescending(v => v.Total).ThenBy(v => v.Block.StartSlot))
+        {
+            if (chosen.Count == maxBlocks) break;
+            if (chosen.Any(c => c.StartSlot < v.Block.EndSlot && v.Block.StartSlot < c.EndSlot)) continue;
+            chosen.Add(v.Block);
+        }
+        return chosen.OrderBy(b => b.StartSlot).ToList();
     }
 
     static bool Better((Block Block, int Total) a, (Block Block, int Total) b) =>

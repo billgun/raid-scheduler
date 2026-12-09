@@ -55,9 +55,10 @@ public class BestBlocksTests
         // UTC 18:00..20:00 is local 23:30..01:30, one block that starts on Dec 14.
         var one = BestBlocks.Find(Week(Run(B, 8, 8, 8)), Long_Ago, zone, 3, 2);
         Assert.Equal(B, Assert.Single(one).StartSlot);
-        // UTC 18:00..22:00 all full: starts at 18 (local Dec 14) and 19, 20 (local Dec 15): two days, two blocks.
-        var two = BestBlocks.Find(Week(Run(B, 8, 8, 8, 8, 8)), Long_Ago, zone, 3, 2);
-        Assert.Equal(new[] { B, B + 1 }, two.Select(x => x.StartSlot).ToArray());
+        // UTC 18:00..20:00 and 22:00..00:00 are local 23:30 Dec 14 and 03:30 Dec 15: two local days, two blocks
+        // that do not overlap. (Grouped by UTC they would be one day and give one block.)
+        var two = BestBlocks.Find(Week(Run(B, 8, 8, 8).Concat(Run(B + 4, 8, 8, 8))), Long_Ago, zone, 3, 2);
+        Assert.Equal(new[] { B, B + 4 }, two.Select(x => x.StartSlot).ToArray());
     }
 
     [Fact]
@@ -114,6 +115,18 @@ public class BestBlocksTests
         var week = Week(Run(B, 5, 5, 5).Concat(Run(d2, 8, 8, 8)).Concat(Run(d3, 7, 7, 7)));
         var blocks = BestBlocks.Find(week, Long_Ago, TimeZoneInfo.Utc, 3, 2);
         Assert.Equal(new[] { d2, d3 }, blocks.Select(x => x.StartSlot).ToArray()); // best two days, shown in date order
+    }
+
+    [Fact]
+    public void TwoBestDaysThatShareAnHourAroundMidnightYieldOnlyTheBetterRanked()
+    {
+        // Mon 22:00 to Tue 01:00 (starts Monday) and Tue 00:00 to 03:00 (starts Tuesday) both rank best on their day
+        // but share the 00:00 hour: it is one raid night, and confirming both would be refused as an overlap.
+        var mon22 = Slot(2026, 12, 14, 22);
+        var week = Week(Run(mon22, 8, 8, 8, 8, 8));
+        var blocks = BestBlocks.Find(week, mon22 - 1000, TimeZoneInfo.Utc, 3, 2);
+        var only = Assert.Single(blocks);
+        Assert.Equal(mon22, only.StartSlot);
     }
 
     [Theory]
