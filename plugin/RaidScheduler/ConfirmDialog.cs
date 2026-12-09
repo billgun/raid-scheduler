@@ -44,6 +44,7 @@ public sealed class ConfirmDialog : Window
         this.startSlot = startSlot;
         this.endSlot = endSlot;
         this.me = me;
+        post.TryTake(out _); // drop any result left from an earlier dialog so it can't show up in this one
         search = "";
         title = "";
         selected = null;
@@ -52,8 +53,12 @@ public sealed class ConfirmDialog : Window
         IsOpen = true;
     }
 
-    // Not closable while a request is running, so its result is always read.
-    public override void PreDraw() => ShowCloseButton = !post.IsRunning;
+    // Not closable (X button or Esc) while a request is running, so its result is always read.
+    public override void PreDraw()
+    {
+        ShowCloseButton = !post.IsRunning;
+        RespectCloseHotkey = !post.IsRunning;
+    }
 
     public override void Draw()
     {
@@ -91,8 +96,8 @@ public sealed class ConfirmDialog : Window
         ImGui.InputTextWithHint("##title", "Title / notes (optional, max 100)", ref title, 100);
 
         if (me is not null && ConfirmPolicy.NobodyNotified(me.AnnouncePost, me.DmOnCount) && warned)
-            ImGui.TextColored(Red, "Nobody will be notified (the channel post is off and nobody has DMs on). Post anyway?");
-        if (error is not null) ImGui.TextColored(Red, error);
+            Ui.ColoredText(Red, "Nobody will be notified (the channel post is off and nobody has DMs on). Post anyway?");
+        if (error is not null) Ui.ColoredText(Red, error);
 
         var busy = post.IsRunning;
         if (busy) ImGui.BeginDisabled();

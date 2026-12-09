@@ -62,7 +62,7 @@ public sealed class ConfigWindow : Window
         else if (status.Length > 0)
         {
             ImGui.SameLine();
-            ImGui.TextColored(statusIsError ? new System.Numerics.Vector4(1f, 0.4f, 0.4f, 1f) : new System.Numerics.Vector4(0.4f, 1f, 0.4f, 1f), status);
+            Ui.ColoredText(statusIsError ? new System.Numerics.Vector4(1f, 0.4f, 0.4f, 1f) : new System.Numerics.Vector4(0.4f, 1f, 0.4f, 1f), status);
         }
     }
 }

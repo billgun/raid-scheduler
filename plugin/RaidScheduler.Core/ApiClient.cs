@@ -30,6 +30,10 @@ public sealed class ApiClient
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        // A 200 with the wrong JSON shape (e.g. a mistyped URL pointing at another service) must be an error,
+        // not a model full of nulls that would throw later on the draw thread.
+        RespectRequiredConstructorParameters = true,
+        RespectNullableAnnotations = true,
     };
 
     readonly HttpClient http;

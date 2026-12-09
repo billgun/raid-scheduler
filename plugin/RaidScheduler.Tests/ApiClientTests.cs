@@ -147,4 +147,27 @@ public class ApiClientTests
         Assert.Equal("bad_response", r.Error!.Code);
         Assert.DoesNotContain(Key, r.Error.Message);
     }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"ok":true}""")]
+    [InlineData("[]")]
+    [InlineData("null")]
+    public async Task WrongShapeOn200GivesBadResponseNotNullFields(string body)
+    {
+        var (c, h) = Make();
+        h.Body = body;
+        Assert.Equal("bad_response", (await c.GetMeAsync()).Error!.Code);
+        Assert.Equal("bad_response", (await c.GetWeekAsync(1, 2)).Error!.Code);
+        Assert.Equal("bad_response", (await c.CreateRaidAsync(new CreateRaidRequest(1, 2, null, null, null))).Error!.Code);
+        Assert.Equal("bad_response", (await c.CancelRaidAsync(1)).Error!.Code);
+    }
+
+    [Fact]
+    public async Task PutWithAnUnexpectedBodyIsBadResponse()
+    {
+        var (c, h) = Make();
+        h.Body = "{}";
+        Assert.Equal("bad_response", (await c.PutAvailabilityAsync(1, 2, new long[0])).Error!.Code);
+    }
 }

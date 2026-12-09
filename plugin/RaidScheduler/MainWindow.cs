@@ -43,12 +43,11 @@ public sealed class MainWindow : Window
     bool dragging;
     bool dragValue;
 
-    // Leader shift-drag selection inside one day column (rows selA..selB).
-    int selDay = -1, selA, selB;
+    // Leader shift-drag selection inside one day column. Cleared whenever a new grid loads.
+    readonly GridSelection selection = new();
     bool selecting;
 
     bool IsLeader => me?.IsLeader == true;
-    bool InSelection(int d, int r) => selDay == d && r >= Math.Min(selA, selB) && r <= Math.Max(selA, selB);
 
     sealed record LoadResult(
         ApiResult<MeResponse>? Me, ApiResult<WeekData>? Week, ApiResult<WeekData>? Upcoming,
@@ -79,7 +78,7 @@ public sealed class MainWindow : Window
     void OnRaidPosted(RaidResponse r)
     {
         notice = "Raid posted." + DmFailedText(r);
-        selDay = -1;
+        selection.Clear();
         StartUpcomingReload();
     }
 
@@ -105,6 +104,14 @@ public sealed class MainWindow : Window
 
     public override void OnOpen()
     {
+        // Closing the window must not throw away edits: keep the grid as it is and let the user Save or Refresh.
+        if (grid is { IsDirty: true })
+        {
+            error = "You have unsaved changes. Save, or press Refresh to discard them.";
+            return;
+        }
+        // A load that finished while the window was closed is applied first, so the new load can start.
+        if (load.TryTake(out var stale) && stale is not null) OnLoaded(stale);
         viewDate = DateTime.Today;
         StartLoad(full: true);
     }
@@ -135,6 +142,9 @@ public sealed class MainWindow : Window
         if (r.Me is { Ok: false } meFail) { error = ErrorText.Describe(meFail.Error!); return; }
         if (r.Week is { Ok: false } weekFail) { error = ErrorText.Describe(weekFail.Error!); return; }
         error = null;
+        selection.Clear(); // a selection from the previous grid does not apply to this one
+        selecting = false;
+        dragging = false;
         if (r.Me is { Ok: true }) me = r.Me.Value;
         hours = r.Hours;
         window = r.Window;
@@ -172,8 +182,8 @@ public sealed class MainWindow : Window
         if (upcomingReload.TryTake(out var reloaded) && reloaded is not null) OnUpcomingReloaded(reloaded);
         if (!ImGui.IsMouseDown(ImGuiMouseButton.Left)) { dragging = false; selecting = false; }
 
-        if (error is not null) ImGui.TextColored(Red, error);
-        if (notice is not null) ImGui.TextColored(new Vector4(0.5f, 1f, 0.5f, 1f), notice);
+        if (error is not null) Ui.ColoredText(Red, error);
+        if (notice is not null) Ui.ColoredText(new Vector4(0.5f, 1f, 0.5f, 1f), notice);
 
         DrawToolbar();
         if (grid is null || window is null)
@@ -254,7 +264,7 @@ public sealed class MainWindow : Window
         ImGui.PushStyleColor(ImGuiCol.ButtonHovered, colour * 1.15f);
         ImGui.PushStyleColor(ImGuiCol.ButtonActive, colour * 1.3f);
         // A white border marks the cells I am free in; a yellow one marks the leader's selection.
-        var selected = InSelection(d, r);
+        var selected = selection.Contains(d, r);
         var border = selected ? new Vector4(1f, 0.85f, 0.1f, 1f) : new Vector4(1f, 1f, 1f, mine ? 1f : 0f);
         ImGui.PushStyleColor(ImGuiCol.Border, border);
         ImGui.PushStyleVar(ImGuiStyleVar.FrameBorderSize, selected || mine ? 2f : 0f);
@@ -268,7 +278,7 @@ public sealed class MainWindow : Window
         if (IsLeader && !dragging && !selecting && ImGui.IsItemHovered())
         {
             var missing = g.MissingNames(d, r);
-            ImGui.SetTooltip(missing.Count == 0 ? "Everyone is free" : "Missing: " + string.Join(", ", missing));
+            Ui.Tooltip(missing.Count == 0 ? "Everyone is free" : "Missing: " + string.Join(", ", missing));
         }
 
         if (busy) return; // no edits while a request is running
@@ -279,20 +289,20 @@ public sealed class MainWindow : Window
             if (IsLeader && ImGui.GetIO().KeyShift)
             {
                 // Shift-click starts selecting a range of hours in this column.
-                selDay = d; selA = selB = r;
+                selection.Start(d, r);
                 selecting = true;
             }
             else
             {
                 // Click toggles; dragging then paints with the first cell's new state.
-                selDay = -1;
+                selection.Clear();
                 dragValue = g.Toggle(d, r);
                 dragging = true;
             }
         }
-        else if (selecting && selDay == d && hovering)
+        else if (selecting && hovering)
         {
-            selB = r;
+            selection.Extend(d, r);
         }
         else if (dragging && hovering)
         {
@@ -330,12 +340,16 @@ public sealed class MainWindow : Window
     /// <summary>Leader only: shows the shift-drag selection and opens the confirm dialog.</summary>
     void DrawLeaderControls(WeekGrid g)
     {
-        if (!IsLeader || selDay < 0 || selecting) return;
+        if (!IsLeader || selecting) return;
 
+        var status = selection.TryGetRange(g, out var start, out var end);
+        if (status == SelectionStatus.None) return; // nothing selected, or it no longer fits this grid
         ImGui.Separator();
-        if (!g.TrySelectRaid(selDay, selA, selB, out var start, out var end))
+        if (status == SelectionStatus.TooLong)
         {
-            ImGui.TextColored(Red, "A raid can be at most 12 hours. Shift-drag a shorter range.");
+            Ui.ColoredText(Red, "A raid can be at most 12 hours. Shift-drag a shorter range.");
+            ImGui.SameLine();
+            if (ImGui.Button("Clear selection")) selection.Clear();
             return;
         }
         var s = TimeSlots.ToLocal(start, Local);
@@ -348,7 +362,7 @@ public sealed class MainWindow : Window
         if (ImGui.Button("Confirm raid") && me is not null) confirm.Open(start, end, me);
         if (busy) ImGui.EndDisabled();
         ImGui.SameLine();
-        if (ImGui.Button("Clear selection")) selDay = -1;
+        if (ImGui.Button("Clear selection")) selection.Clear();
     }
 
     /// <summary>Confirmed raids that haven't ended, independent of the week being viewed. Leaders can cancel.</summary>
