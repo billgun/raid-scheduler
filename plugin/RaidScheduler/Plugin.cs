@@ -36,7 +36,7 @@ public sealed class Plugin : IDalamudPlugin
 
         configWindow = new ConfigWindow(config, api);
         confirmDialog = new ConfirmDialog(api, new DutyList(dataManager));
-        mainWindow = new MainWindow(config, api, confirmDialog);
+        mainWindow = new MainWindow(config, api, confirmDialog, ToggleConfig);
         windows.AddWindow(configWindow);
         windows.AddWindow(mainWindow);
         windows.AddWindow(confirmDialog);

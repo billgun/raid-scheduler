@@ -70,3 +70,14 @@ Run through this after building. Each item is something the unit tests can't see
 - [ ] With `/announce post:off` and every member on `/notify dm:off`, a "Nobody will be notified" warning appears and needs a second click.
 - [ ] Cancel asks first, edits the Discord message, and a double click does not cancel twice.
 - [ ] Posting or cancelling does not wipe unsaved grid edits.
+
+### Notifications, Remind and the Settings button
+Needs the new Worker deployed first (the new plugin rejects an old Worker's `/api/me` with a "bad response" error).
+
+- [ ] The main window has a Settings button that opens the settings window.
+- [ ] "My notifications" shows two boxes matching `/notify` in Discord. Toggling one changes what `/notify` reports, and the change survives closing and reopening the window.
+- [ ] While a toggle is being saved the boxes are greyed; a failure shows an inline error and the box goes back to the server's value.
+- [ ] After turning your own DM off (and everyone else's), the confirm dialog's "Nobody will be notified" warning reflects it without pressing Refresh.
+- [ ] As leader, each upcoming raid has Remind. It asks "Remind N members?" first; Yes posts a new "Raid reminder" message in the channel and DMs, and does not edit the original confirmation.
+- [ ] Double-clicking Yes sends one reminder only. Reminding a raid that has already ended is refused with a message and sends nothing.
+- [ ] A non-leader sees no Remind or Cancel.

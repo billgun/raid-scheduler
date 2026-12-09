@@ -35,8 +35,12 @@ public sealed class MainWindow : Window
     // Leader-only requests. Upcoming raids are reloaded on their own so unsaved grid edits are not lost.
     readonly Pending<ApiResult<RaidResponse>> cancel = new();
     readonly Pending<ApiResult<WeekData>> upcomingReload = new();
+    readonly Pending<ApiResult<RaidResponse>> remind = new();
+    readonly Pending<ApiResult<MeResponse>> notifySave = new();
     readonly ConfirmDialog confirm;
+    readonly Action openSettings;
     long? cancelAskId;      // the raid whose "Cancel this raid?" question is showing
+    long? remindAskId;      // the raid whose "Remind N members?" question is showing
     string? notice;         // last outcome, e.g. "Raid posted." plus any DM failures
 
     // Click-drag painting: the first cell's new state is applied to every cell dragged over.
@@ -55,11 +59,12 @@ public sealed class MainWindow : Window
 
     sealed record CopyResult(ApiResult<WeekData> Previous, WeekWindow PreviousWindow);
 
-    public MainWindow(Configuration config, ApiClient api, ConfirmDialog confirm) : base("Raid Scheduler###RaidSchedulerMain")
+    public MainWindow(Configuration config, ApiClient api, ConfirmDialog confirm, Action openSettings) : base("Raid Scheduler###RaidSchedulerMain")
     {
         this.config = config;
         this.api = api;
         this.confirm = confirm;
+        this.openSettings = openSettings;
         confirm.OnPosted = OnRaidPosted;
         Size = new Vector2(760, 560);
         SizeCondition = ImGuiCond.FirstUseEver;
@@ -68,7 +73,22 @@ public sealed class MainWindow : Window
     bool Busy => load.IsRunning || save.IsRunning || copy.IsRunning;
 
     /// <summary>True while a raid is being posted or cancelled: Confirm and Cancel stay disabled.</summary>
-    bool RaidBusy => cancel.IsRunning || confirm.IsBusy;
+    bool RaidBusy => cancel.IsRunning || remind.IsRunning || confirm.IsBusy;
+
+    void OnReminded(ApiResult<RaidResponse> r)
+    {
+        if (!r.Ok) { error = ErrorText.Describe(r.Error!); return; }
+        error = null;
+        notice = "Reminder sent." + DmFailedText(r.Value!);
+    }
+
+    /// <summary>A toggle answer carries my updated profile: replacing the cached one keeps the confirm warning right.</summary>
+    void OnNotifySaved(ApiResult<MeResponse> r)
+    {
+        if (!r.Ok) { error = ErrorText.Describe(r.Error!); return; } // the boxes show the cached (server) values again
+        error = null;
+        me = r.Value;
+    }
 
     // ---- leader actions ------------------------------------------------------------------------
 
@@ -180,12 +200,15 @@ public sealed class MainWindow : Window
         if (copy.TryTake(out var copied) && copied is not null) OnCopied(copied);
         if (cancel.TryTake(out var cancelled) && cancelled is not null) OnCancelled(cancelled);
         if (upcomingReload.TryTake(out var reloaded) && reloaded is not null) OnUpcomingReloaded(reloaded);
+        if (remind.TryTake(out var reminded) && reminded is not null) OnReminded(reminded);
+        if (notifySave.TryTake(out var notified) && notified is not null) OnNotifySaved(notified);
         if (!ImGui.IsMouseDown(ImGuiMouseButton.Left)) { dragging = false; selecting = false; }
 
         if (error is not null) Ui.ColoredText(Red, error);
         if (notice is not null) Ui.ColoredText(new Vector4(0.5f, 1f, 0.5f, 1f), notice);
 
         DrawToolbar();
+        DrawMyNotifications();
         if (grid is null || window is null)
         {
             ImGui.TextUnformatted(load.IsRunning ? "Loading..." : "Nothing loaded. Check your settings (/raidsched config), then Refresh.");
@@ -207,10 +230,28 @@ public sealed class MainWindow : Window
         ImGui.SameLine();
         if (ImGui.Button("Refresh")) { error = null; StartLoad(full: true); }
         if (busy) ImGui.EndDisabled();
+        ImGui.SameLine();
+        if (ImGui.Button("Settings")) openSettings();
 
         ImGui.SameLine();
         var monday = window?.MondayLocal ?? viewDate;
         ImGui.TextUnformatted($"{(me is null ? "Raid Scheduler" : me.DisplayName)}  |  Week of {monday:MMM d}" + (load.IsRunning ? "  (loading...)" : ""));
+    }
+
+    /// <summary>My own channel-ping and DM preferences. One request per change; boxes are locked while it runs.</summary>
+    void DrawMyNotifications()
+    {
+        if (me is null || !ImGui.CollapsingHeader("My notifications")) return;
+
+        var locked = notifySave.IsRunning || load.IsRunning;
+        if (locked) ImGui.BeginDisabled();
+        var channel = me.NotifyChannel;
+        var dm = me.NotifyDm;
+        if (ImGui.Checkbox("Ping me in the channel when a raid is posted", ref channel))
+            notifySave.TryStart(() => api.SetNotifyAsync(channel, null));
+        if (ImGui.Checkbox("DM me about raids", ref dm))
+            notifySave.TryStart(() => api.SetNotifyAsync(null, dm));
+        if (locked) ImGui.EndDisabled();
     }
 
     void ChangeWeek(int days)
@@ -396,9 +437,24 @@ public sealed class MainWindow : Window
                 ImGui.SameLine();
                 if (ImGui.Button($"No##n{raid.Id}")) cancelAskId = null;
             }
-            else if (ImGui.Button($"Cancel##c{raid.Id}"))
+            else if (remindAskId == raid.Id)
             {
-                cancelAskId = raid.Id;
+                ImGui.TextUnformatted($"Remind {me!.MemberCount} members?");
+                ImGui.SameLine();
+                if (ImGui.Button($"Yes##ry{raid.Id}"))
+                {
+                    var id = raid.Id;
+                    remindAskId = null;
+                    remind.TryStart(() => api.RemindRaidAsync(id));
+                }
+                ImGui.SameLine();
+                if (ImGui.Button($"No##rn{raid.Id}")) remindAskId = null;
+            }
+            else
+            {
+                if (ImGui.Button($"Remind##r{raid.Id}")) { remindAskId = raid.Id; cancelAskId = null; }
+                ImGui.SameLine();
+                if (ImGui.Button($"Cancel##c{raid.Id}")) { cancelAskId = raid.Id; remindAskId = null; }
             }
             if (busy) ImGui.EndDisabled();
         }
