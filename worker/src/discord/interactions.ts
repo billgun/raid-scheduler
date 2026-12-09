@@ -53,12 +53,24 @@ const handlers: Record<string, Handler> = {
     const channel = ctx.opts.channel;
     const role = ctx.opts.leader_role;
     if (!channel || !role) return "Please give both a channel and a leader role.";
-    await upsertGroup(ctx.db, ctx.guildId, channel, role);
-    return `Raid Scheduler is set up. Raids will be announced in <#${channel}>. Leaders are members with <@&${role}>. Everyone can now run /register.`;
+    const raiderRole = ctx.opts.raider_role;
+    const anyMember = ctx.opts.any_member === "on";
+    if (raiderRole && anyMember) return "Choose either raider_role or any_member, not both.";
+    const group = await upsertGroup(
+      ctx.db, ctx.guildId, channel, role,
+      raiderRole ? { roleId: raiderRole } : anyMember ? { roleId: null } : undefined,
+    );
+    const who = group.raiderRoleId
+      ? `Only members with <@&${group.raiderRoleId}> can /register.`
+      : "Everyone in the server can run /register.";
+    return `Raid Scheduler is set up. Raids will be announced in <#${channel}>. Leaders are members with <@&${role}>. ${who}`;
   },
 
   async register(ctx) {
     if (!ctx.group) return "This server isn't set up yet. Please ask an admin to run /setup first.";
+    if (ctx.group.raiderRoleId && !ctx.roles.includes(ctx.group.raiderRoleId)) {
+      return `You need the <@&${ctx.group.raiderRoleId}> role to join this static.`;
+    }
     const key = generateKey();
     await upsertMemberWithKey(ctx.db, ctx.group.id, ctx.userId, ctx.displayName, await hashKey(key));
     return [

@@ -4,6 +4,8 @@
   announceChannelId: string;
   leaderRoleId: string;
   announcePost: boolean;
+  /** If set, only members holding this role may register. */
+  raiderRoleId: string | null;
 };
 
 type GroupRow = {
@@ -12,6 +14,7 @@ type GroupRow = {
   announce_channel_id: string;
   leader_role_id: string;
   announce_post: number;
+  raider_role_id: string | null;
 };
 
 export function rowToGroup(r: GroupRow): Group {
@@ -21,6 +24,7 @@ export function rowToGroup(r: GroupRow): Group {
     announceChannelId: r.announce_channel_id,
     leaderRoleId: r.leader_role_id,
     announcePost: r.announce_post === 1,
+    raiderRoleId: r.raider_role_id,
   };
 }
 
@@ -34,6 +38,8 @@ export async function upsertGroup(
   guildId: string,
   channelId: string,
   leaderRoleId: string,
+  /** Omitted: keep the stored raider role. `{ roleId: null }` clears it. */
+  raider?: { roleId: string | null },
 ): Promise<Group> {
   await db
     .prepare(
@@ -45,6 +51,9 @@ export async function upsertGroup(
     )
     .bind(guildId, channelId, leaderRoleId, Math.floor(Date.now() / 1000))
     .run();
+  if (raider) {
+    await db.prepare("UPDATE groups SET raider_role_id = ? WHERE guild_id = ?").bind(raider.roleId, guildId).run();
+  }
   return (await getGroupByGuild(db, guildId))!;
 }
 

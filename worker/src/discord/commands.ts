@@ -16,6 +16,13 @@ export const COMMANDS = [
     options: [
       { name: "channel", description: "Channel for raid announcements", type: 7, required: true },
       { name: "leader_role", description: "Role that may confirm and cancel raids", type: 8, required: true },
+      { name: "raider_role", description: "Only members with this role can register (optional)", type: 8 },
+      {
+        name: "any_member",
+        description: "Let anyone in the server register, removing the raider role",
+        type: 3,
+        choices: [{ name: "on", value: "on" }],
+      },
     ],
   },
   { name: "register", description: "Get your personal key for the Raid Scheduler plugin" },
