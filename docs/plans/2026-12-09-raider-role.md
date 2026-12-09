@@ -14,7 +14,7 @@
 
 - Leader check for `/remove` uses the interaction's own role list (`ctx.roles.includes(group.leaderRoleId)`), as `/announce` does.
 - All command replies are ephemeral (existing `reply`).
-- Without a raider role set, behaviour is unchanged: anyone can `/register`.
+- Without a raider role set, anyone can `/register`. No users exist yet, so nothing is kept for compatibility beyond this default.
 - The role gate applies to every `/register`, including a member re-running it for a new key. It never removes existing members; a leader uses `/remove`.
 - Migration `0002` must be applied to the remote database **before** deploying, and slash commands must be re-registered after deploying (`npm run register`, which needs `.dev.vars` and is an outward action: ask Billy first).
 

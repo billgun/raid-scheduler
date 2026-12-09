@@ -10,7 +10,7 @@ A person can belong to several statics (one static = one Discord server) and see
 
 - One plugin install holds several statics and switches between them.
 - A combined calendar of confirmed raids from all of a person's statics, with clashes marked.
-- Sign in with Discord replaces `/register` and key pasting. Keys keep working as a fallback.
+- Sign in with Discord replaces `/register` and key pasting. There are no users of the plugin yet, so no backward compatibility is kept: once sign-in works, per-static keys are removed.
 - Joining a static is deliberate and gated: pressing Join, and holding the static's raider role if one is set.
 
 ## Non-goals and anti-goals
@@ -36,7 +36,7 @@ Chosen by Billy: **A first, then B2**, with an explicit Join and a raider-role g
 - Independent of everything below and fixes the "anyone in the server can join" gap that exists today.
 
 ### Phase 2: Several statics in the plugin (approach A)
-- Settings hold a list of statics: name, server URL, key. Existing single-key installs migrate to a one-item list.
+- Settings hold a list of statics: name, server URL, key. The old single-key settings are replaced outright (no migration; there are no users yet).
 - The main window has a static picker. Switching reloads the grid and keeps the unsaved-edits guard.
 - The calendar tab: one `GET /api/week` per static for the next 14 days (existing endpoint), merged by time. A clash marker where two confirmed raids overlap. Shown to the member only; no Worker change.
 
@@ -45,11 +45,11 @@ Chosen by Billy: **A first, then B2**, with an explicit Join and a raider-role g
 - Phishing protection: the plugin shows a short code that the browser page must display before the user approves. Login attempts are single use and expire in about 5 minutes; the poll secret is separate from the id in the URL.
 - Worker: Discord OAuth secret stored as a Worker secret; routes to start, complete and poll a login; sessions stored hashed, with expiry and a sign-out route; migration `0002`, applied to the remote database before deploying.
 - After sign-in the Worker lists the caller's servers that have a group. Each shows a Join button. Join registers the caller, subject to the raider-role gate. Already-registered statics show as joined.
-- Every API call names its static, and the Worker checks the caller is a member of it. Keys keep working during the transition.
+- Every API call names its static, and the Worker checks the caller is a member of it. Keys are used only until Phase 3 lands, then removed along with `/register`'s key output (no users yet, so no transition period).
 
 ## Constraints
 
-- Deploy order each phase: Worker (and migration) first, then plugin build.
+- Deploy order each phase: Worker (and migration) first, then plugin build. No compatibility shims for old plugin builds.
 - Sessions reach all statics, so they expire and can be signed out.
 - Dalamud rules: no background polling outside the sign-in dialog.
 
