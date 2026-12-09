@@ -37,11 +37,11 @@ public sealed class ApiClient
     };
 
     readonly HttpClient http;
-    readonly Func<(string BaseUrl, string Key)> settings;
+    readonly Func<(string BaseUrl, string Token, long? StaticId)> settings;
     readonly TimeSpan timeout;
 
     /// <param name="settings">Read on every call, so edits in the settings window apply immediately.</param>
-    public ApiClient(HttpClient http, Func<(string BaseUrl, string Key)> settings, TimeSpan? timeout = null)
+    public ApiClient(HttpClient http, Func<(string BaseUrl, string Token, long? StaticId)> settings, TimeSpan? timeout = null)
     {
         this.http = http;
         this.settings = settings;
@@ -81,23 +81,56 @@ public sealed class ApiClient
     public Task<ApiResult<RaidResponse>> CancelRaidAsync(long raidId) =>
         SendAsync<RaidResponse>(HttpMethod.Delete, $"/api/raids/{raidId}", null);
 
+    // ---- Sign-in and account calls. None of these send X-Static. ----
+
+    /// <summary>Starts a sign-in; needs no token. Open the returned Url in the browser.</summary>
+    public Task<ApiResult<LoginStart>> StartLoginAsync() =>
+        SendAsync<LoginStart>(HttpMethod.Post, "/auth/start", null, tokenRequired: false, sendStatic: false);
+
+    /// <summary>Trades the code the user typed (sent as typed; the Worker normalises it) for a session token.</summary>
+    public Task<ApiResult<SessionResponse>> ExchangeCodeAsync(string loginId, string code) =>
+        SendAsync<SessionResponse>(HttpMethod.Post, "/auth/exchange", new { loginId, code }, tokenRequired: false, sendStatic: false);
+
+    public Task<ApiResult<StaticsResponse>> GetStaticsAsync() =>
+        SendAsync<StaticsResponse>(HttpMethod.Get, "/api/statics", null, sendStatic: false);
+
+    public Task<ApiResult<StaticInfo>> JoinStaticAsync(long groupId) =>
+        SendAsync<StaticInfo>(HttpMethod.Post, $"/api/statics/{groupId}/join", null, sendStatic: false);
+
+    /// <summary>Ends this session only.</summary>
+    public async Task<ApiResult<bool>> SignOutAsync()
+    {
+        var r = await SendAsync<OkResponse>(HttpMethod.Post, "/auth/signout", null, sendStatic: false);
+        return r.Ok ? ApiResult<bool>.Success(true) : ApiResult<bool>.Failure(r.Error!);
+    }
+
+    /// <summary>Ends every session of this Discord account, on every device.</summary>
+    public async Task<ApiResult<bool>> SignOutEverywhereAsync()
+    {
+        var r = await SendAsync<OkResponse>(HttpMethod.Post, "/auth/signout-all", null, sendStatic: false);
+        return r.Ok ? ApiResult<bool>.Success(true) : ApiResult<bool>.Failure(r.Error!);
+    }
+
     sealed record OkResponse(bool Ok);
     sealed record ErrorBody(string? Error, string? Message);
 
     static ApiResult<T> Fail<T>(int status, string code, string message) =>
         ApiResult<T>.Failure(new ApiError(status, code, message));
 
-    async Task<ApiResult<T>> SendAsync<T>(HttpMethod method, string path, object? body)
+    async Task<ApiResult<T>> SendAsync<T>(
+        HttpMethod method, string path, object? body, bool tokenRequired = true, bool sendStatic = true)
     {
-        var (baseUrl, key) = settings();
+        var (baseUrl, token, staticId) = settings();
         baseUrl = (baseUrl ?? "").Trim().TrimEnd('/');
-        if (string.IsNullOrWhiteSpace(key))
-            return Fail<T>(0, "not_configured", "Enter the server URL and your key in settings first.");
+        var hasToken = !string.IsNullOrWhiteSpace(token);
+        if (tokenRequired && !hasToken)
+            return Fail<T>(0, "not_configured", "Sign in with Discord first.");
         if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
             return Fail<T>(0, "not_configured", "The server URL must start with https://");
 
         using var request = new HttpRequestMessage(method, baseUrl + path);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key.Trim());
+        if (hasToken) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.Trim());
+        if (sendStatic && staticId is { } sid) request.Headers.Add("X-Static", sid.ToString());
         if (body is not null)
             request.Content = new StringContent(JsonSerializer.Serialize(body, Json), Encoding.UTF8, "application/json");
 

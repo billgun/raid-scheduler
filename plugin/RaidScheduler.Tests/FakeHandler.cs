@@ -11,7 +11,7 @@ public sealed class FakeHandler : HttpMessageHandler
     public Exception? Throw;
 
     public int RequestCount;
-    public string? Method, Url, Authorization, RequestBody;
+    public string? Method, Url, Authorization, RequestBody, StaticHeader;
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
@@ -19,6 +19,7 @@ public sealed class FakeHandler : HttpMessageHandler
         Method = request.Method.Method;
         Url = request.RequestUri?.ToString();
         Authorization = request.Headers.Authorization?.ToString();
+        StaticHeader = request.Headers.TryGetValues("X-Static", out var v) ? string.Join(",", v) : null;
         RequestBody = request.Content is null ? null : await request.Content.ReadAsStringAsync(ct);
         if (Throw is not null) throw Throw;
         if (Delay > TimeSpan.Zero) await Task.Delay(Delay, ct);

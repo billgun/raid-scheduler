@@ -25,3 +25,16 @@ public sealed record CreateRaidRequest(
     long StartSlot, long EndSlot, string? Title, long? DutyId, string? DutyName);
 
 public sealed record RaidResponse(RaidSummary Raid, List<string> DmFailed);
+
+// Sign-in and statics (see the Worker's /auth/* and /api/statics).
+
+/// <summary>Answer of POST /auth/start: open Url in the browser, keep LoginId for the exchange.</summary>
+public sealed record LoginStart(string LoginId, string Url);
+
+/// <summary>Answer of POST /auth/exchange. Token is the session token; keep it private.</summary>
+public sealed record SessionResponse(string Token, string DisplayName);
+
+/// <summary>A static the signed-in user can see: joined, or joinable because they are in its Discord server.</summary>
+public sealed record StaticInfo(long GroupId, string Name, bool Joined);
+
+public sealed record StaticsResponse(List<StaticInfo> Statics);

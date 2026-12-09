@@ -14,10 +14,10 @@ public sealed class StaticClients
     {
         this.http = http;
         // Reads the active static on every call, so switching statics and editing settings apply at once.
-        ForActive = new ApiClient(http, () => { var s = config.GetActive(); return (s.Url, s.Key); });
+        ForActive = new ApiClient(http, () => { var s = config.GetActive(); return (s.Url, s.Key, (long?)null); });
     }
 
     public ApiClient ForActive { get; }
 
-    public ApiClient For(StaticConfig s) => new(http, () => (s.Url, s.Key));
+    public ApiClient For(StaticConfig s) => new(http, () => (s.Url, s.Key, (long?)null));
 }

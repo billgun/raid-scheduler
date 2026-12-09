@@ -7,10 +7,11 @@ public class ApiClientTests
 {
     const string Key = "SECRETKEY";
 
-    static (ApiClient client, FakeHandler handler) Make(string url = "https://x.test", string key = Key, TimeSpan? timeout = null)
+    static (ApiClient client, FakeHandler handler) Make(
+        string url = "https://x.test", string key = Key, TimeSpan? timeout = null, long? staticId = null)
     {
         var h = new FakeHandler();
-        return (new ApiClient(new HttpClient(h), () => (url, key), timeout), h);
+        return (new ApiClient(new HttpClient(h), () => (url, key, staticId), timeout), h);
     }
 
     const string MeJson = """{"memberId":1,"displayName":"Billy","groupId":2,"isLeader":true,"announcePost":true,"memberCount":3,"dmOnCount":2,"notifyChannel":true,"notifyDm":false}""";
@@ -29,6 +30,20 @@ public class ApiClientTests
         Assert.Equal(2, r.Value.DmOnCount);
         Assert.True(r.Value.NotifyChannel);
         Assert.False(r.Value.NotifyDm);
+    }
+
+    [Fact]
+    public async Task XStaticIsSentOnlyWhenAStaticIsChosen()
+    {
+        var (c, h) = Make(staticId: 7);
+        h.Body = MeJson;
+        await c.GetMeAsync();
+        Assert.Equal("7", h.StaticHeader);
+
+        var (c2, h2) = Make();
+        h2.Body = MeJson;
+        await c2.GetMeAsync();
+        Assert.Null(h2.StaticHeader);
     }
 
     [Fact]
