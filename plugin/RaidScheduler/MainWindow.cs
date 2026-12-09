@@ -38,15 +38,22 @@ public sealed class MainWindow : Window
     readonly Pending<ApiResult<WeekData>> upcomingReload = new();
     readonly Pending<ApiResult<RaidResponse>> remind = new();
     readonly Pending<ApiResult<MeResponse>> notifySave = new();
+    readonly Pending<ApiResult<StaticsResponse>> staticsRefresh = new();
+    readonly Pending<ApiResult<bool>> leave = new();
+    readonly AllCalendarsView all;
     readonly ConfirmDialog confirm;
     readonly Action openSettings;
-    readonly Action openCalendar;
     readonly Action openSignIn;
     readonly Action openStatics;
     string? loadedFor;      // "token|static" of the last full load, so a sign-in change reloads and nothing else does
     long? cancelAskId;      // the raid whose "Cancel this raid?" question is showing
     long? remindAskId;      // the raid whose "Remind N members?" question is showing
     string? notice;         // last outcome, e.g. "Raid posted." plus any DM failures
+    bool showAll;           // the left column has "All calendars" selected instead of one static
+    bool leaveAsk;          // "Leave this static?" is showing
+    long leavingId;         // the static a running leave request is for
+    WeekData? weekData;     // what the last week load brought back (saved availability, for best blocks and the raiders list)
+    List<Block> blocks = new();
 
     // Click-drag painting: the first cell's new state is applied to every cell dragged over.
     bool dragging;
@@ -64,17 +71,17 @@ public sealed class MainWindow : Window
 
     sealed record CopyResult(ApiResult<WeekData> Previous, WeekWindow PreviousWindow);
 
-    public MainWindow(Configuration config, ApiClient api, ConfirmDialog confirm, Action openSettings, Action openCalendar, Action openSignIn, Action openStatics) : base("Raid Scheduler###RaidSchedulerMain")
+    public MainWindow(Configuration config, ApiClient api, ConfirmDialog confirm, Action openSettings, Action openSignIn, Action openStatics) : base("Raid Scheduler###RaidSchedulerMain")
     {
         this.config = config;
         this.api = api;
         this.confirm = confirm;
         this.openSettings = openSettings;
-        this.openCalendar = openCalendar;
         this.openSignIn = openSignIn;
         this.openStatics = openStatics;
+        all = new AllCalendarsView(config, api, id => { showAll = false; TrySwitchStatic(id); });
         confirm.OnPosted = OnRaidPosted;
-        Size = new Vector2(760, 560);
+        Size = new Vector2(980, 620);
         SizeCondition = ImGuiCond.FirstUseEver;
 
         // A gear in the title bar opens the settings window. Lower Priority sits closer to the default
@@ -91,13 +98,16 @@ public sealed class MainWindow : Window
     bool Busy => load.IsRunning || save.IsRunning || copy.IsRunning;
 
     /// <summary>Any request at all. Switching static waits for this, so no answer lands on the wrong static.</summary>
-    bool AnyRequestRunning => Busy || RaidBusy || notifySave.IsRunning || upcomingReload.IsRunning;
+    bool AnyRequestRunning => Busy || RaidBusy || notifySave.IsRunning || upcomingReload.IsRunning
+        || leave.IsRunning || staticsRefresh.IsRunning || all.IsRunning;
 
-    /// <summary>The window shows the active static; its name is in the title.</summary>
+    /// <summary>The window shows the active static (or All calendars); its name is in the title.</summary>
     public override void PreDraw()
     {
         var s = config.Active;
-        WindowName = s is null ? "Raid Scheduler###RaidSchedulerMain" : $"Raid Scheduler - {Configuration.Label(s)}###RaidSchedulerMain";
+        WindowName = showAll ? "Raid Scheduler - All calendars###RaidSchedulerMain"
+            : s is null ? "Raid Scheduler###RaidSchedulerMain"
+            : $"Raid Scheduler - {Configuration.Label(s)}###RaidSchedulerMain";
     }
 
     bool CanLoad => config.IsSignedIn && config.Active is not null;
@@ -108,9 +118,11 @@ public sealed class MainWindow : Window
     void ResetState()
     {
         me = null; grid = null; window = null;
+        weekData = null; blocks = new();
         upcoming = new();
         error = null; notice = null;
-        cancelAskId = null; remindAskId = null;
+        cancelAskId = null; remindAskId = null; leaveAsk = false;
+        all.Reset();
         selection.Clear(); selecting = false; dragging = false;
         confirm.IsOpen = false;
         viewDate = DateTime.Today;
@@ -132,7 +144,13 @@ public sealed class MainWindow : Window
     /// belonged to the old static (profile, grid, selection, open questions) and loads the new one.</summary>
     void TrySwitchStatic(long id)
     {
-        if (id == config.ActiveStaticId || config.KnownStatics.All(s => s.GroupId != id)) return;
+        if (config.KnownStatics.All(s => s.GroupId != id)) return;
+        if (id == config.ActiveStaticId)
+        {
+            // Already the active static: only (re)load when nothing is showing, e.g. right after leaving another static.
+            if (grid is null && !load.IsRunning && CanLoad) StartLoad(full: true);
+            return;
+        }
         if (grid is { IsDirty: true })
         {
             error = "Unsaved changes. Save or Refresh to discard.";
@@ -144,20 +162,48 @@ public sealed class MainWindow : Window
         StartLoad(full: true);
     }
 
-    void DrawStaticPicker()
+    /// <summary>Opens "All calendars". Refused with unsaved grid edits, like switching static.</summary>
+    void SelectAll()
     {
-        if (config.KnownStatics.Count < 2 || config.Active is not { } current) return;
+        if (grid is { IsDirty: true })
+        {
+            error = "Unsaved changes. Save or Refresh to discard.";
+            return;
+        }
+        error = null;
+        showAll = true;
+        all.Load(thisWeek: true);
+    }
+
+    /// <summary>The left column: All calendars, each joined static (a crown marks the ones I lead), Join and Refresh.</summary>
+    void DrawNav()
+    {
         var locked = AnyRequestRunning;
         if (locked) ImGui.BeginDisabled();
-        ImGui.SetNextItemWidth(170);
-        if (ImGui.BeginCombo("##static", Configuration.Label(current)))
+
+        if (ImGui.Selectable("All calendars##navall", showAll)) SelectAll();
+        ImGui.Separator();
+        for (var i = 0; i < config.KnownStatics.Count; i++)
         {
-            foreach (var s in config.KnownStatics)
-                if (ImGui.Selectable($"{Configuration.Label(s)}##s{s.GroupId}", s.GroupId == current.GroupId)) TrySwitchStatic(s.GroupId);
-            ImGui.EndCombo();
+            var s = config.KnownStatics[i];
+            ImGui.ColorButton($"##dot{s.GroupId}", Ui.StaticColor(i), ImGuiColorEditFlags.NoTooltip, new Vector2(10, 10));
+            ImGui.SameLine();
+            if (ImGui.Selectable($"{Configuration.Label(s)}##nav{s.GroupId}", !showAll && s.GroupId == config.ActiveStaticId))
+            {
+                showAll = false;
+                TrySwitchStatic(s.GroupId);
+            }
+            if (s.IsLeader)
+            {
+                ImGui.SameLine(ImGui.GetWindowWidth() - 32);
+                Ui.Crown("You lead this static");
+            }
         }
+        ImGui.Separator();
+        if (ImGui.Button("Join a static")) openStatics();
+        if (ImGui.Button("Refresh list")) { error = null; staticsRefresh.TryStart(api.GetStaticsAsync); }
+
         if (locked) ImGui.EndDisabled();
-        ImGui.SameLine();
     }
 
     /// <summary>True while a raid is being posted or cancelled: Confirm and Cancel stay disabled.</summary>
@@ -222,6 +268,7 @@ public sealed class MainWindow : Window
         if (load.TryTake(out var stale) && stale is not null) OnLoaded(stale);
         viewDate = DateTime.Today;
         if (CanLoad) StartLoad(full: true);
+        if (showAll) all.Load(thisWeek: true);
     }
 
     // ---- loading -------------------------------------------------------------------------------
@@ -258,6 +305,8 @@ public sealed class MainWindow : Window
         hours = r.Hours;
         window = r.Window;
         grid = new WeekGrid(r.Window, r.Hours, Local, r.Week!.Value!);
+        weekData = r.Week.Value;
+        RecomputeBlocks();
         if (r.Upcoming is { Ok: true })
             upcoming = UpcomingRaids.Filter(r.Upcoming.Value!.Raids, r.NowSlot).ToList();
         else if (r.Upcoming is { Ok: false } upFail)
@@ -266,8 +315,38 @@ public sealed class MainWindow : Window
 
     void OnSaved(ApiResult<bool> r)
     {
-        if (r.Ok) { grid?.MarkSaved(); error = null; }
+        if (r.Ok)
+        {
+            grid?.MarkSaved();
+            error = null;
+            StartLoad(full: false); // the best blocks are computed from the server's data, so fetch it again
+        }
         else error = config.Describe(r.Error!);
+    }
+
+    void OnStaticsRefreshed(ApiResult<StaticsResponse> r)
+    {
+        if (!r.Ok) { error = config.Describe(r.Error!); return; }
+        error = null;
+        config.SetStatics(r.Value!.Statics); // keeps the joined ones, with who I lead
+    }
+
+    void OnLeft(ApiResult<bool> r)
+    {
+        if (!r.Ok) { error = config.Describe(r.Error!); return; }
+        config.Forget(leavingId);
+        ResetState();
+        notice = "You left the static.";
+        showAll = config.KnownStatics.Count > 0;
+        if (showAll) all.Load(thisWeek: true);
+    }
+
+    void RecomputeBlocks()
+    {
+        blocks = weekData is null
+            ? new()
+            : BestBlocks.Find(weekData, TimeSlots.NowSlot(DateTimeOffset.UtcNow), Local,
+                Math.Clamp(config.RaidLengthHours, 1, 5), Math.Clamp(config.RaidDaysPerWeek, 1, 4)).ToList();
     }
 
     void OnCopied(CopyResult r)
@@ -291,6 +370,8 @@ public sealed class MainWindow : Window
         if (upcomingReload.TryTake(out var reloaded) && reloaded is not null) OnUpcomingReloaded(reloaded);
         if (remind.TryTake(out var reminded) && reminded is not null) OnReminded(reminded);
         if (notifySave.TryTake(out var notified) && notified is not null) OnNotifySaved(notified);
+        if (staticsRefresh.TryTake(out var refreshed) && refreshed is not null) OnStaticsRefreshed(refreshed);
+        if (leave.TryTake(out var left) && left is not null) OnLeft(left);
         if (!ImGui.IsMouseDown(ImGuiMouseButton.Left)) { dragging = false; selecting = false; }
 
         // The sign-in or active static changed under what is on screen (a 403 dropped the static, a sign-out, the
@@ -306,17 +387,33 @@ public sealed class MainWindow : Window
 
         if (!config.IsSignedIn)
         {
+            showAll = false;
             ImGui.TextUnformatted("Sign in with Discord to see your statics.");
             if (ImGui.Button("Sign in with Discord")) openSignIn();
             return;
         }
         if (config.Active is null)
         {
+            showAll = false;
             ImGui.TextUnformatted("You are not in a static yet.");
             if (ImGui.Button("Join a static")) openStatics();
             return;
         }
 
+        // Two columns: the statics on the left, the calendar on the right.
+        ImGui.BeginChild("nav", new Vector2(190, 0), true);
+        DrawNav();
+        ImGui.EndChild();
+        ImGui.SameLine();
+        ImGui.BeginChild("content", Vector2.Zero);
+        if (showAll) all.Draw();
+        else DrawStaticView();
+        ImGui.EndChild();
+    }
+
+    /// <summary>One static: my availability grid, best raid blocks, leader controls, upcoming raids, the raiders.</summary>
+    void DrawStaticView()
+    {
         DrawToolbar();
         DrawMyNotifications();
         if (grid is null || window is null)
@@ -327,12 +424,14 @@ public sealed class MainWindow : Window
         DrawGrid(grid, window);
         DrawFooter(grid);
         DrawLeaderControls(grid);
+        DrawBestBlocks(grid);
         DrawUpcoming();
+        DrawRoster();
+        DrawLeave();
     }
 
     void DrawToolbar()
     {
-        DrawStaticPicker();
         var busy = Busy;
         if (busy) ImGui.BeginDisabled();
         if (ImGui.Button("<")) ChangeWeek(-7);
@@ -341,10 +440,6 @@ public sealed class MainWindow : Window
         ImGui.SameLine();
         if (ImGui.Button("Refresh")) { error = null; StartLoad(full: true); }
         if (busy) ImGui.EndDisabled();
-        ImGui.SameLine();
-        if (ImGui.Button("Calendar")) openCalendar();
-        ImGui.SameLine();
-        if (ImGui.Button("Statics")) openStatics();
 
         ImGui.SameLine();
         var monday = window?.MondayLocal ?? viewDate;
@@ -517,6 +612,113 @@ public sealed class MainWindow : Window
         if (busy) ImGui.EndDisabled();
         ImGui.SameLine();
         if (ImGui.Button("Clear selection")) selection.Clear();
+    }
+
+    /// <summary>Plus and minus for a small whole number. Returns true when it changed.</summary>
+    static bool Stepper(string label, string id, ref int value, int min, int max)
+    {
+        var changed = false;
+        ImGui.TextUnformatted(label);
+        ImGui.SameLine();
+        if (ImGui.SmallButton($"-##{id}") && value > min) { value--; changed = true; }
+        ImGui.SameLine();
+        ImGui.TextUnformatted(value.ToString());
+        ImGui.SameLine();
+        if (ImGui.SmallButton($"+##{id}") && value < max) { value++; changed = true; }
+        return changed;
+    }
+
+    /// <summary>
+    /// The best block of hours on each of the best days, from the saved availability. Leaders can confirm one: the
+    /// confirm dialog opens with that start and end. Members just see them.
+    /// </summary>
+    void DrawBestBlocks(WeekGrid g)
+    {
+        ImGui.Separator();
+        ImGui.TextUnformatted("Best raid blocks this week");
+
+        var length = Math.Clamp(config.RaidLengthHours, 1, 5);
+        var days = Math.Clamp(config.RaidDaysPerWeek, 1, 4);
+        var changed = Stepper("Raid length (hours)", "len", ref length, 1, 5);
+        ImGui.SameLine();
+        changed |= Stepper("   Raid days per week", "days", ref days, 1, 4);
+        if (changed)
+        {
+            config.RaidLengthHours = length;
+            config.RaidDaysPerWeek = days;
+            config.Save();
+            RecomputeBlocks();
+        }
+        if (g.IsDirty) ImGui.TextDisabled("Save to include your changes.");
+
+        if (blocks.Count == 0)
+        {
+            ImGui.TextDisabled("No block yet where raiders are free for the whole raid.");
+            return;
+        }
+
+        var busy = Busy || RaidBusy;
+        foreach (var b in blocks)
+        {
+            var s = TimeSlots.ToLocal(b.StartSlot, Local);
+            var e = TimeSlots.ToLocal(b.EndSlot, Local);
+            ImGui.TextUnformatted($"{s:ddd MMM d, HH:mm} to {e:HH:mm}");
+            ImGui.SameLine();
+            Ui.ColoredText(b.FreeAllBlock == b.MemberCount ? new Vector4(0.5f, 1f, 0.5f, 1f) : new Vector4(0.8f, 0.8f, 0.8f, 1f),
+                $"{b.FreeAllBlock} of {b.MemberCount} free the whole block");
+            if (!IsLeader || me is null) continue;
+            ImGui.SameLine();
+            if (busy) ImGui.BeginDisabled();
+            if (ImGui.Button($"Confirm##blk{b.StartSlot}")) confirm.Open(b.StartSlot, b.EndSlot, me);
+            if (busy) ImGui.EndDisabled();
+        }
+        if (!IsLeader) ImGui.TextDisabled("Only the leader can confirm raids.");
+    }
+
+    /// <summary>Everyone in the static. The crown comes from a cached flag that can lag a little; it is display only.</summary>
+    void DrawRoster()
+    {
+        if (weekData is null) return;
+        ImGui.Separator();
+        ImGui.TextUnformatted("Raiders");
+        if (!ImGui.BeginTable("roster", 2, ImGuiTableFlags.SizingStretchSame)) return;
+        foreach (var m in weekData.Members)
+        {
+            ImGui.TableNextColumn();
+            ImGui.TextUnformatted(m.DisplayName);
+            if (m.IsLeader || (m.Id == weekData.Me && IsLeader)) { ImGui.SameLine(); Ui.Crown("Leader"); }
+            if (m.Id == weekData.Me) { ImGui.SameLine(); ImGui.TextDisabled("(you)"); }
+        }
+        ImGui.EndTable();
+    }
+
+    /// <summary>Members can leave a static (leaders keep the Discord role, so they are not offered it). Two steps.</summary>
+    void DrawLeave()
+    {
+        if (IsLeader || me is null || config.Active is not { } active) return;
+        ImGui.Separator();
+        var busy = AnyRequestRunning;
+        if (busy) ImGui.BeginDisabled();
+        if (!leaveAsk)
+        {
+            if (ImGui.Button("Leave static")) leaveAsk = true;
+        }
+        else
+        {
+            ImGui.PushTextWrapPos(0);
+            ImGui.TextUnformatted($"Leave {Configuration.Label(active)}? Your availability there is deleted and rejoining starts empty.");
+            ImGui.PopTextWrapPos();
+            if (ImGui.Button("Yes, leave"))
+            {
+                leaveAsk = false;
+                leavingId = active.GroupId;
+                var id = leavingId;
+                leave.TryStart(() => api.LeaveStaticAsync(id));
+            }
+            ImGui.SameLine();
+            if (ImGui.Button("No##leaveno")) leaveAsk = false;
+        }
+        if (busy) ImGui.EndDisabled();
     }
 
     /// <summary>Confirmed raids that haven't ended, independent of the week being viewed. Leaders can cancel.</summary>

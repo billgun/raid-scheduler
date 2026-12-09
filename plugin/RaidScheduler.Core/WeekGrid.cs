@@ -34,8 +34,7 @@ public sealed class WeekGrid
     public long SlotAt(int day, int row)
     {
         CheckCell(day, row);
-        var local = window.MondayLocal.AddDays(day + (hours.RowIsNextDay(row) ? 1 : 0)).AddHours(hours.Rows[row]);
-        return TimeSlots.ToSlot(local, tz);
+        return CellSlots.SlotAt(window, hours, tz, day, row);
     }
 
     public bool IsMine(int day, int row) => mine.Contains(SlotAt(day, row));

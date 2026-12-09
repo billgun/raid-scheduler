@@ -32,6 +32,10 @@ public class Configuration : IPluginConfiguration
     public int VisibleStartHour { get; set; } = 17;
     public int VisibleEndHour { get; set; } = 2;
 
+    /// <summary>Best raid blocks: how long a raid is (1 to 5 hours) and how many days a week to suggest (1 to 4).</summary>
+    public int RaidLengthHours { get; set; } = 3;
+    public int RaidDaysPerWeek { get; set; } = 2;
+
     [NonSerialized] IDalamudPluginInterface? pluginInterface;
 
     public void Initialize(IDalamudPluginInterface pi) => pluginInterface = pi;
@@ -50,6 +54,14 @@ public class Configuration : IPluginConfiguration
     {
         KnownStatics = all.Where(s => s.Joined).ToList();
         if (Active is null) ActiveStaticId = KnownStatics.FirstOrDefault()?.GroupId ?? 0;
+        Save();
+    }
+
+    /// <summary>Drops a static from the cache (I left it), and moves the active one if it was that static.</summary>
+    public void Forget(long groupId)
+    {
+        KnownStatics = KnownStatics.Where(s => s.GroupId != groupId).ToList();
+        if (ActiveStaticId == groupId) ActiveStaticId = KnownStatics.FirstOrDefault()?.GroupId ?? 0;
         Save();
     }
 

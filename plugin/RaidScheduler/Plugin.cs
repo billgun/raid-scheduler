@@ -47,7 +47,7 @@ public sealed class Plugin : IDalamudPlugin
         configWindow = new ConfigWindow(config, ToggleSignIn, ToggleStatics);
         confirmDialog = new ConfirmDialog(api, new DutyList(dataManager));
         calendarWindow = new CalendarWindow(config, clients);
-        mainWindow = main = new MainWindow(config, api, confirmDialog, ToggleConfig, ToggleCalendar, ToggleSignIn, ToggleStatics);
+        mainWindow = main = new MainWindow(config, api, confirmDialog, ToggleConfig, ToggleSignIn, ToggleStatics);
         windows.AddWindow(signInWindow);
         windows.AddWindow(staticsWindow);
         windows.AddWindow(configWindow);
