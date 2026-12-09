@@ -4,6 +4,7 @@ import { DiscordError } from "./discord/rest";
 import { handleCommand, type Interaction } from "./discord/interactions";
 import { apiError, requireMember, type AppEnv } from "./api/auth";
 import { meHandler } from "./api/me";
+import { putAvailabilityHandler, weekHandler } from "./api/week";
 
 export type Deps = {
   discord: DiscordApi;
@@ -42,6 +43,9 @@ export function createApp(deps: Deps): Hono<AppEnv> {
 
   app.use("/api/*", requireMember);
   app.get("/api/me", (c) => meHandler(c, deps.discord));
+  app.get("/api/week", weekHandler);
+  app.put("/api/availability", putAvailabilityHandler);
 
   return app;
 }
+
