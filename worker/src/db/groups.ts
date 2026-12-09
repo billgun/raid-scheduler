@@ -32,6 +32,24 @@ export function rowToGroup(r: GroupRow): Group {
   };
 }
 
+export async function getGroupById(db: D1Database, id: number): Promise<Group | null> {
+  const r = await db.prepare("SELECT * FROM groups WHERE id = ?").bind(id).first<GroupRow>();
+  return r ? rowToGroup(r) : null;
+}
+
+/** Every group with whether this Discord user is a member. Groups are few, so the caller filters in code. */
+export async function listGroupsForUser(db: D1Database, discordUserId: string): Promise<(Group & { joined: boolean })[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT g.*, m.id AS member_id FROM groups g
+       LEFT JOIN members m ON m.group_id = g.id AND m.discord_user_id = ?
+       ORDER BY g.id`,
+    )
+    .bind(discordUserId)
+    .all<GroupRow & { member_id: number | null }>();
+  return results.map((r) => ({ ...rowToGroup(r), joined: r.member_id !== null }));
+}
+
 export async function getGroupByGuild(db: D1Database, guildId: string): Promise<Group | null> {
   const r = await db.prepare("SELECT * FROM groups WHERE guild_id = ?").bind(guildId).first<GroupRow>();
   return r ? rowToGroup(r) : null;

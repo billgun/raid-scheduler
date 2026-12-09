@@ -69,6 +69,35 @@ export async function upsertMemberWithKey(
   return (await getMember(db, groupId, discordUserId))!;
 }
 
+/** The caller's membership in one group, with the group, for session requests. */
+export async function getAuthedMember(
+  db: D1Database,
+  groupId: number,
+  discordUserId: string,
+): Promise<(Member & { group: Group }) | null> {
+  const r = await db
+    .prepare(
+      `SELECT m.*, g.guild_id AS g_guild_id, g.announce_channel_id AS g_channel,
+              g.leader_role_id AS g_role, g.announce_post AS g_post,
+              g.raider_role_id AS g_raider, g.name AS g_name
+       FROM members m JOIN groups g ON g.id = m.group_id
+       WHERE m.group_id = ? AND m.discord_user_id = ?`,
+    )
+    .bind(groupId, discordUserId)
+    .first<MemberRow & { g_guild_id: string; g_channel: string; g_role: string; g_post: number; g_raider: string | null; g_name: string | null }>();
+  if (!r) return null;
+  const group = rowToGroup({
+    id: r.group_id,
+    guild_id: r.g_guild_id,
+    announce_channel_id: r.g_channel,
+    leader_role_id: r.g_role,
+    announce_post: r.g_post,
+    raider_role_id: r.g_raider,
+    name: r.g_name,
+  });
+  return { ...rowToMember(r), group };
+}
+
 export async function getMemberByKeyHash(
   db: D1Database,
   keyHash: string,

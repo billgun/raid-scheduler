@@ -10,6 +10,11 @@ export class DiscordError extends Error {
 export interface DiscordApi {
   /** Role IDs of the guild member, or null if they are not in the guild. */
   getMemberRoles(guildId: string, userId: string): Promise<string[] | null>;
+  /** Roles and names of a guild member, or null if they are not in the guild. */
+  getMemberInfo(
+    guildId: string,
+    userId: string,
+  ): Promise<{ roles: string[]; nick: string | null; username: string; globalName: string | null } | null>;
   createMessage(
     channelId: string,
     body: { content: string; allowed_mentions: { users: string[] } },
@@ -40,6 +45,23 @@ export function makeDiscordApi(token: string): DiscordApi {
       try {
         const res = await call("GET", `/guilds/${guildId}/members/${userId}`);
         return ((await res.json()) as { roles: string[] }).roles;
+      } catch (e) {
+        if (e instanceof DiscordError && e.status === 404) return null;
+        throw e;
+      }
+    },
+    async getMemberInfo(guildId, userId) {
+      try {
+        const res = await call("GET", `/guilds/${guildId}/members/${userId}`);
+        const m = (await res.json()) as {
+          roles: string[]; nick?: string | null; user?: { username?: string; global_name?: string | null };
+        };
+        return {
+          roles: m.roles,
+          nick: m.nick ?? null,
+          username: m.user?.username ?? userId,
+          globalName: m.user?.global_name ?? null,
+        };
       } catch (e) {
         if (e instanceof DiscordError && e.status === 404) return null;
         throw e;

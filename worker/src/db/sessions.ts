@@ -36,6 +36,14 @@ export async function getSessionByToken(db: D1Database, token: string, nowMs: nu
     : null;
 }
 
+/** Sliding expiry: another 30 days from now. Callers only do this when last use was over a day ago. */
+export async function touchSession(db: D1Database, id: number, nowMs: number): Promise<void> {
+  await db
+    .prepare("UPDATE sessions SET last_used_at = ?, expires_at = ? WHERE id = ?")
+    .bind(nowMs, nowMs + SESSION_TTL_MS, id)
+    .run();
+}
+
 export async function deleteSession(db: D1Database, id: number): Promise<void> {
   await db.prepare("DELETE FROM sessions WHERE id = ?").bind(id).run();
 }

@@ -7,6 +7,8 @@ export type FakeOpts = {
   roles?: Record<string, string[] | null>;
   failDmFor?: Set<string>;
   failChannel?: boolean;
+  /** Profile data for getMemberInfo, per user id. Unlisted users have only their id as username. */
+  profiles?: Record<string, { nick?: string | null; username?: string; globalName?: string | null }>;
 };
 
 export type FakeDiscord = DiscordApi & {
@@ -20,6 +22,7 @@ export function fakeDiscord(o: FakeOpts = {}): FakeDiscord {
     roles: o.roles ?? {},
     failDmFor: o.failDmFor ?? new Set(),
     failChannel: o.failChannel ?? false,
+    profiles: o.profiles ?? {},
   };
   const calls: FakeDiscord["calls"] = [];
   let msgSeq = 0;
@@ -31,6 +34,13 @@ export function fakeDiscord(o: FakeOpts = {}): FakeDiscord {
     async getMemberRoles(guildId, userId) {
       rec("getMemberRoles", guildId, userId);
       return userId in opts.roles ? opts.roles[userId] : [];
+    },
+    async getMemberInfo(guildId, userId) {
+      rec("getMemberInfo", guildId, userId);
+      const roles = userId in opts.roles ? opts.roles[userId] : [];
+      if (roles === null) return null;
+      const p = opts.profiles[userId] ?? {};
+      return { roles, nick: p.nick ?? null, username: p.username ?? userId, globalName: p.globalName ?? null };
     },
     async createMessage(channelId, body) {
       rec("createMessage", channelId, body);

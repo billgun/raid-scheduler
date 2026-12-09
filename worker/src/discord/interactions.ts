@@ -8,6 +8,7 @@ import {
   upsertMemberWithKey,
   type Member,
 } from "../db/members";
+import { canJoin } from "../lib/join";
 import { generateKey, hashKey } from "../lib/keys";
 import type { DiscordApi } from "./rest";
 
@@ -68,9 +69,8 @@ const handlers: Record<string, Handler> = {
 
   async register(ctx) {
     if (!ctx.group) return "This server isn't set up yet. Please ask an admin to run /setup first.";
-    if (ctx.group.raiderRoleId && !ctx.roles.includes(ctx.group.raiderRoleId)) {
-      return `You need the <@&${ctx.group.raiderRoleId}> role to join this static.`;
-    }
+    const gate = canJoin(ctx.group, ctx.roles);
+    if (!gate.ok) return `You need the <@&${gate.roleId}> role to join this static.`;
     const key = generateKey();
     await upsertMemberWithKey(ctx.db, ctx.group.id, ctx.userId, ctx.displayName, await hashKey(key));
     return [
