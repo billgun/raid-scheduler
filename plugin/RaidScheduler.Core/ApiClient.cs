@@ -63,6 +63,21 @@ public sealed class ApiClient
     public Task<ApiResult<RaidResponse>> CreateRaidAsync(CreateRaidRequest request) =>
         SendAsync<RaidResponse>(HttpMethod.Post, "/api/raids", request);
 
+    /// <summary>Sets my own notification preferences; only the given ones are sent. Returns my updated profile.</summary>
+    public Task<ApiResult<MeResponse>> SetNotifyAsync(bool? channel, bool? dm)
+    {
+        var body = new Dictionary<string, bool>();
+        if (channel is { } c) body["channel"] = c;
+        if (dm is { } d) body["dm"] = d;
+        if (body.Count == 0)
+            return Task.FromResult(Fail<MeResponse>(0, "bad_request", "Nothing to change."));
+        return SendAsync<MeResponse>(HttpMethod.Put, "/api/notify", body);
+    }
+
+    /// <summary>Leader only: posts a fresh reminder for a confirmed raid that has not ended.</summary>
+    public Task<ApiResult<RaidResponse>> RemindRaidAsync(long raidId) =>
+        SendAsync<RaidResponse>(HttpMethod.Post, $"/api/raids/{raidId}/remind", null);
+
     public Task<ApiResult<RaidResponse>> CancelRaidAsync(long raidId) =>
         SendAsync<RaidResponse>(HttpMethod.Delete, $"/api/raids/{raidId}", null);
 
