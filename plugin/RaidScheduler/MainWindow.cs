@@ -1,7 +1,6 @@
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
-using Dalamud.Interface.Components;
 using Dalamud.Interface.Windowing;
 using RaidScheduler.Core;
 
@@ -70,6 +69,16 @@ public sealed class MainWindow : Window
         confirm.OnPosted = OnRaidPosted;
         Size = new Vector2(760, 560);
         SizeCondition = ImGuiCond.FirstUseEver;
+
+        // A gear in the title bar opens the settings window. Lower Priority sits closer to the default
+        // buttons (burger, arrow, X), so a high one puts the gear leftmost of the group.
+        TitleBarButtons.Add(new TitleBarButton
+        {
+            Icon = FontAwesomeIcon.Cog,
+            Priority = 100,
+            Click = _ => openSettings(),
+            ShowTooltip = () => Ui.Tooltip("Settings"),
+        });
     }
 
     bool Busy => load.IsRunning || save.IsRunning || copy.IsRunning;
@@ -224,11 +233,6 @@ public sealed class MainWindow : Window
 
     void DrawToolbar()
     {
-        // Gear first (leftmost): opens the settings window. Always usable, even while loading.
-        if (ImGuiComponents.IconButton("settings", FontAwesomeIcon.Cog)) openSettings();
-        if (ImGui.IsItemHovered()) Ui.Tooltip("Settings");
-        ImGui.SameLine();
-
         var busy = Busy;
         if (busy) ImGui.BeginDisabled();
         if (ImGui.Button("<")) ChangeWeek(-7);

@@ -74,7 +74,7 @@ Run through this after building. Each item is something the unit tests can't see
 ### Notifications, Remind and the Settings button
 Needs the new Worker deployed first (the new plugin rejects an old Worker's `/api/me` with a "bad response" error).
 
-- [ ] The main window toolbar starts with a gear icon (leftmost, before < > Refresh) that opens the settings window, with a "Settings" tooltip.
+- [ ] The main window title bar has a gear icon on the far left of the title-bar icons (left of the burger, arrow and X) that opens the settings window, with a "Settings" tooltip.
 - [ ] "My notifications" shows two boxes matching `/notify` in Discord. Toggling one changes what `/notify` reports, and the change survives closing and reopening the window.
 - [ ] While a toggle is being saved the boxes are greyed; a failure shows an inline error and the box goes back to the server's value.
 - [ ] After turning your own DM off (and everyone else's), the confirm dialog's "Nobody will be notified" warning reflects it without pressing Refresh.
