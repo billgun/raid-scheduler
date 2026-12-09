@@ -40,3 +40,45 @@ export async function listRaidsOverlapping(
     .all<RaidRow>();
   return results.map(rowToRaidSummary);
 }
+
+export type Raid = RaidSummary & { groupId: number; discordMessageId: string | null };
+
+export async function getRaid(db: D1Database, groupId: number, id: number): Promise<Raid | null> {
+  const r = await db
+    .prepare("SELECT * FROM raids WHERE id = ? AND group_id = ?")
+    .bind(id, groupId)
+    .first<RaidRow & { group_id: number; discord_message_id: string | null }>();
+  return r ? { ...rowToRaidSummary(r), groupId: r.group_id, discordMessageId: r.discord_message_id } : null;
+}
+
+export async function insertRaid(
+  db: D1Database,
+  r: {
+    groupId: number;
+    startSlot: number;
+    endSlot: number;
+    title: string | null;
+    dutyId: number | null;
+    dutyName: string | null;
+    messageId: string | null;
+    createdBy: number;
+  },
+): Promise<RaidSummary> {
+  const row = await db
+    .prepare(
+      `INSERT INTO raids (group_id, start_slot, end_slot, title, duty_id, duty_name, status, discord_message_id, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'confirmed', ?, ?, ?) RETURNING *`,
+    )
+    .bind(r.groupId, r.startSlot, r.endSlot, r.title, r.dutyId, r.dutyName, r.messageId, r.createdBy, Math.floor(Date.now() / 1000))
+    .first<RaidRow>();
+  return rowToRaidSummary(row!);
+}
+
+/** Returns the updated raid, or null if it wasn't a confirmed raid in this group. */
+export async function markCancelled(db: D1Database, groupId: number, id: number): Promise<RaidSummary | null> {
+  const row = await db
+    .prepare("UPDATE raids SET status = 'cancelled' WHERE id = ? AND group_id = ? AND status = 'confirmed' RETURNING *")
+    .bind(id, groupId)
+    .first<RaidRow>();
+  return row ? rowToRaidSummary(row) : null;
+}
