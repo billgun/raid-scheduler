@@ -1,6 +1,6 @@
 import type { Context } from "hono";
 import {
-  approveLogin, consumeLogin, countPending, createLogin, getLoginById, getLoginByState, killIfOutOfAttempts,
+  approveLogin, consumeLogin, countPending, countPendingForClient, createLogin, MAX_PENDING_PER_CLIENT, getLoginById, getLoginByState, killIfOutOfAttempts,
   markDead, MAX_PENDING_LOGINS, pruneExpired, reserveAttempt,
 } from "../db/logins";
 import { bearerToken, createSession, deleteSession, deleteSessionsForUser, getSessionByToken } from "../db/sessions";
@@ -25,8 +25,14 @@ export async function startLoginHandler(c: C, deps: Deps) {
   if ((await countPending(c.env.DB, now)) >= MAX_PENDING_LOGINS) {
     return c.json(apiError("too_many_logins", "Too many sign-ins are in progress. Try again in a few minutes."), 429);
   }
+  // Per-client cap, so one caller cannot fill the global cap and lock everyone out. Cloudflare always sets this header.
+  const ip = c.req.header("CF-Connecting-IP");
+  const clientHash = ip ? await hashKey(ip) : null;
+  if (clientHash && (await countPendingForClient(c.env.DB, clientHash, now)) >= MAX_PENDING_PER_CLIENT) {
+    return c.json(apiError("too_many_logins", "Too many sign-ins are in progress. Try again in a few minutes."), 429);
+  }
   const loginId = generateKey();
-  await createLogin(c.env.DB, loginId, generateKey(), now);
+  await createLogin(c.env.DB, loginId, generateKey(), now, clientHash);
   return c.json({ loginId, url: `${origin(c)}/auth/login/${loginId}` });
 }
 

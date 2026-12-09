@@ -293,6 +293,14 @@ public sealed class MainWindow : Window
         if (notifySave.TryTake(out var notified) && notified is not null) OnNotifySaved(notified);
         if (!ImGui.IsMouseDown(ImGuiMouseButton.Left)) { dragging = false; selecting = false; }
 
+        // The sign-in or active static changed under what is on screen (a 403 dropped the static, a sign-out, the
+        // statics window): throw the old grid away BEFORE anything can be saved, or it would be sent to the new static.
+        if (loadedFor is not null && loadedFor != LoadKey && !AnyRequestRunning)
+        {
+            ResetState();
+            if (CanLoad && IsOpen) StartLoad(full: true);
+        }
+
         if (error is not null) Ui.ColoredText(Red, error);
         if (notice is not null) Ui.ColoredText(new Vector4(0.5f, 1f, 0.5f, 1f), notice);
 

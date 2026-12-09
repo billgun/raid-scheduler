@@ -1,6 +1,7 @@
 export const LOGIN_TTL_MS = 10 * 60_000;
 export const MAX_CODE_ATTEMPTS = 5;
 export const MAX_PENDING_LOGINS = 200;
+export const MAX_PENDING_PER_CLIENT = 5;
 
 export type Login = {
   id: string;
@@ -38,10 +39,18 @@ export async function countPending(db: D1Database, nowMs: number): Promise<numbe
   return r?.n ?? 0;
 }
 
-export async function createLogin(db: D1Database, id: string, state: string, nowMs: number): Promise<void> {
+export async function countPendingForClient(db: D1Database, clientHash: string, nowMs: number): Promise<number> {
+  const r = await db
+    .prepare("SELECT COUNT(*) AS n FROM logins WHERE status = 'pending' AND expires_at > ? AND client_hash = ?")
+    .bind(nowMs, clientHash)
+    .first<{ n: number }>();
+  return r?.n ?? 0;
+}
+
+export async function createLogin(db: D1Database, id: string, state: string, nowMs: number, clientHash: string | null = null): Promise<void> {
   await db
-    .prepare("INSERT INTO logins (id, state, status, created_at, expires_at) VALUES (?, ?, 'pending', ?, ?)")
-    .bind(id, state, nowMs, nowMs + LOGIN_TTL_MS)
+    .prepare("INSERT INTO logins (id, state, status, created_at, expires_at, client_hash) VALUES (?, ?, 'pending', ?, ?, ?)")
+    .bind(id, state, nowMs, nowMs + LOGIN_TTL_MS, clientHash)
     .run();
 }
 

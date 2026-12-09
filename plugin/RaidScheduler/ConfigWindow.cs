@@ -27,8 +27,18 @@ public sealed class ConfigWindow : Window
     public override void Draw()
     {
         ImGui.InputText("Server URL", ref url, 200);
-        if (ImGui.IsItemDeactivatedAfterEdit()) { config.ServerUrl = url.Trim(); config.Save(); }
-        ImGui.TextDisabled("Only change this if you run your own server. Your sign-in is only ever sent to this address.");
+        if (ImGui.IsItemDeactivatedAfterEdit())
+        {
+            var typed = url.Trim();
+            if (typed != config.ServerUrl)
+            {
+                // A session token belongs to the server that issued it: never carry it to another address.
+                config.ClearSession();
+                config.ServerUrl = typed;
+                config.Save();
+            }
+        }
+        ImGui.TextDisabled("Only change this if you run your own server. Changing it signs you out. Your sign-in is only ever sent to this address.");
 
         ImGui.Separator();
         if (config.IsSignedIn)

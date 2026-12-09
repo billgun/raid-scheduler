@@ -61,6 +61,21 @@ describe("POST /auth/start", () => {
     }
   });
 
+  it("one client cannot hold more than 5 pending logins, and others are unaffected", async () => {
+    const w = world();
+    const as = (ip: string) =>
+      w.app.fetch(new Request("https://worker.test/auth/start", { method: "POST", headers: { "CF-Connecting-IP": ip } }), env);
+    try {
+      for (let i = 0; i < 5; i++) expect((await as("198.51.100.7")).status, String(i)).toBe(200);
+      const res = await as("198.51.100.7");
+      expect(res.status).toBe(429);
+      expect((await res.json<any>()).error).toBe("too_many_logins");
+      expect((await as("198.51.100.8")).status).toBe(200);
+    } finally {
+      await env.DB.prepare("DELETE FROM logins WHERE client_hash IS NOT NULL").run();
+    }
+  });
+
   it("prunes expired logins and sessions", async () => {
     const w = world();
     await env.DB.prepare("INSERT INTO logins (id, state, status, created_at, expires_at) VALUES ('old-l', 'old-s', 'pending', ?, ?)").bind(T0 - 20 * MIN, T0 - 10 * MIN).run();

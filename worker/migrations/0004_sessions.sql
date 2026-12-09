@@ -13,7 +13,8 @@ CREATE TABLE logins (
   attempts INTEGER NOT NULL DEFAULT 0,
   discord_user_id TEXT,
   display_name TEXT,
-  guilds_json TEXT
+  guilds_json TEXT,
+  client_hash TEXT -- sha256 of the caller's IP, to cap pending logins per client; never the IP itself
 );
 CREATE INDEX logins_expires ON logins(expires_at);
 

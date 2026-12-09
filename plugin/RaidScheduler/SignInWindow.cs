@@ -84,7 +84,13 @@ public sealed class SignInWindow : Window
 
         ImGui.TextWrapped("1. Open the sign-in page and approve on Discord.");
         // The link only opens on this button press, never by itself.
+        // Only open an https link on the configured server: a wrong server must not make the shell open anything else.
+        var linkOk = Uri.TryCreate(login.Url, UriKind.Absolute, out var link) && link.Scheme == Uri.UriSchemeHttps
+                     && Uri.TryCreate(config.ServerUrl.Trim(), UriKind.Absolute, out var server)
+                     && string.Equals(link.Host, server.Host, StringComparison.OrdinalIgnoreCase);
+        if (!linkOk) ImGui.BeginDisabled();
         if (ImGui.Button("Open in browser")) Util.OpenLink(login.Url);
+        if (!linkOk) { ImGui.EndDisabled(); Ui.ColoredText(Red, "The server sent a link that is not on your server address. Start over."); }
         ImGui.Spacing();
         ImGui.TextWrapped("2. After approving on Discord, type the code shown in your browser. Only type a code you saw yourself.");
         ImGui.SetNextItemWidth(180);
