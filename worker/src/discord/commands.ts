@@ -39,5 +39,10 @@ export const COMMANDS = [
     description: "Leaders: turn the channel post on or off for this server",
     options: [{ ...onOff("post", "Post raids in the announce channel"), required: true }],
   },
+  {
+    name: "remove",
+    description: "Leaders: remove a member from this static and delete their availability",
+    options: [{ name: "member", description: "Who to remove", type: 6, required: true }],
+  },
   { name: "unregister", description: "Delete your membership and availability" },
 ];

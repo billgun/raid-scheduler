@@ -107,6 +107,17 @@ const handlers: Record<string, Handler> = {
       : "Channel posts are off. Confirm and cancel will send DMs only.";
   },
 
+  async remove(ctx) {
+    if (!ctx.group) return "This server isn't set up yet. Please ask an admin to run /setup first.";
+    if (!ctx.roles.includes(ctx.group.leaderRoleId)) return "Only leaders can remove members.";
+    const target = ctx.opts.member;
+    if (!target) return "Please choose a member to remove.";
+    if (target === ctx.userId) return "To leave, run /unregister.";
+    if (!(await getMember(ctx.db, ctx.group.id, target))) return "That person isn't registered.";
+    await deleteMember(ctx.db, ctx.group.id, target);
+    return `Removed <@${target}>. Their availability is deleted.`;
+  },
+
   async unregister(ctx) {
     if (!ctx.group || !ctx.member) return "You're not registered. Run /register first.";
     await deleteMember(ctx.db, ctx.group.id, ctx.userId);
