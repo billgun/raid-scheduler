@@ -1,17 +1,17 @@
-# Raid Scheduler Plugin: Design
+﻿# Raid Scheduler Plugin: Design
 
-Date: 2026-12-09 · Owner: Billy · Status: draft for approval
-Builds on: `docs/specs/2026-12-09-raid-scheduler-design.md` (§2, §3, §8, §11 and §12 still apply) and the deployed Worker API.
+Date: 2026-12-09 Â· Owner: Billy Â· Status: draft for approval
+Builds on: `docs/specs/2026-12-09-raid-scheduler-design.md` (Â§2, Â§3, Â§8, Â§11 and Â§12 still apply) and the deployed Worker API.
 
 ## 1. Intent
 
 The in-game half of the raid scheduler. Members mark free hours on a weekly grid. The leader sees how many people are free in each hour, picks a range, and confirms it. The Worker then posts it to Discord. Billy has no C# experience, so the code must be plainly structured and commented enough for him to explain it in review (Dalamud's AI policy).
 
-**Scope (decided by Billy):** everything in spec §11 in one plan: settings, test connection, week grid with save, copy last week, leader overlay, duty picker, confirm dialog, upcoming raids list with cancel.
+**Scope (decided by Billy):** everything in spec Â§11 in one plan: settings, test connection, week grid with save, copy last week, leader overlay, duty picker, confirm dialog, upcoming raids list with cancel.
 
 ## 2. Goals, non-goals, anti-goals
 
-**Goals:** member mode and leader mode as in spec §11; every error shown inline; logic that doesn't need the game is unit tested.
+**Goals:** member mode and leader mode as in spec Â§11; every error shown inline; logic that doesn't need the game is unit tested.
 
 **Non-goals:** publishing to the official Dalamud repo (a later step, with a hand-made icon and the AI-use disclosure in the PR); reminders or overlays; multiple statics per install; changes to the Worker unless the plugin finds a real gap.
 
@@ -19,7 +19,7 @@ The in-game half of the raid scheduler. Members mark free hours on a weekly grid
 
 ## 3. Constraints
 
-- Target the current Dalamud API level and SDK at build time. Latest SDK seen: Dalamud.NET.Sdk 15.0.0 (April 2026). Its API level and target framework must be confirmed against the official Dalamud docs before scaffolding. .NET 10 SDK is installed (10.0.203).
+- **Confirmed on this machine:** Dalamud.NET.Sdk 15.0.0 (the official SamplePlugin uses it), Dalamud 15.0.4.2 installed at `%APPDATA%\XIVLauncher\addon\Hooks\dev` running on net10.0, .NET 10 SDK 10.0.203 installed. The plugin project is net10.0-windows (set by the SDK); Core targets net10.0. The SDK builds against the installed Dalamud, so XIVLauncher with Dalamud must stay installed to compile the plugin project.
 - No automatic requests; HTTPS only; the default URL is a DNS name (`https://raid-scheduler.billgun.workers.dev`) and the user can edit it.
 - Dalamud APIs can't run outside the game. Billy tests in game via a dev plugin; Claude can only build and unit test.
 
@@ -42,6 +42,7 @@ plugin/
 
 **Core**
 - `TimeSlots`: slot = floor(unix seconds / 3600). Converts between slots and local `DateTime` using `TimeZoneInfo.Local`. A week is Monday 00:00 to next Monday 00:00 local, converted to a UTC slot range `[from, to)`. In a daylight-saving week this is 167 or 169 slots, always at most the Worker's 336 cap.
+- **Visible hours that cross midnight (default 17:00 to 02:00): raid-night mapping.** The rows after midnight belong to the same raid night, so Sunday's 01:00 row is the early hours of next Monday. The window is [from, to) where rom is Monday 00:00 local and 	o is next Monday 00:00 plus the post-midnight overflow (2 hours by default), so it stays contiguous and under 336 slots. GET and PUT use the same window, so Sunday 01:00 saves without the Worker's 400 `invalid_slots`. The window's first hours (Monday 00:00 to 02:00) are the previous night's overflow and are shown under the previous week's Sunday column, not Monday. Core test: Sunday 01:00 saves without a 400.
 - `WeekGrid`: holds the loaded availability, the member's own slots and the dirty state. Operations: toggle a cell; paint a range with the first cell's new state; copy last week (shifted by exactly 7 local days); compute the slot list to save. **Save sends the full `[from, to)` range including slots in hours hidden by the visible-hours setting**, so hiding hours never deletes data.
 - `ApiClient`: `HttpClient` with a 10 second timeout, `System.Text.Json`, Bearer key. Methods match the Worker: `GetMe`, `GetWeek`, `PutAvailability`, `CreateRaid`, `CancelRaid`. Errors map to a typed result carrying the Worker's `error` code and `message`. Never throws into the UI.
 
@@ -52,7 +53,9 @@ plugin/
 - Leader mode (when `isLeader` from `/api/me`): hovering a cell lists who is missing; shift-drag selects a range (at most 12 hours); Confirm opens the dialog.
 - Confirm dialog: duty (searchable, optional), title (max 100), start and end, "Post to Discord". If `announcePost` is false and `dmOnCount` is 0, warn that nobody will be notified and ask before posting. After posting, show "Couldn't DM: names (DMs from this server are off)" for `dmFailed`. Errors shown inline: 403 not a leader, 409 overlaps a confirmed raid, 502 couldn't post in the channel.
 - Duty picker: built once from the game's `ContentFinderCondition` sheet via `IDataManager`, filtered to raid content (Raids, Trials including Extreme and Unreal, Ultimates), newest first. No network. The exact filter is confirmed against the sheet at build time.
-- Upcoming raids: confirmed raids from the week response, with a Cancel button for leaders that asks first.
+- Upcoming raids: independent of the week being viewed. On open and Refresh the plugin also calls `GET /api/week?from=nowSlot&to=nowSlot+336` and lists confirmed raids with `endSlot > nowSlot`, with a Cancel button for leaders that asks first. No Worker change.
+- Confirm and Cancel are disabled while a request is in flight. The Worker's overlap guard checks, posts, then inserts, so two near-simultaneous requests could both pass it. Only the plugin's in-flight lock stops a double-click.
+- Async pattern, used everywhere: start a `Task`, keep it in a field, check `IsCompleted` in `Draw`, never `.Result` or `await` on the draw thread. One `HttpClient` per plugin, disposed on unload.
 - Config is stored with Dalamud's standard plugin configuration.
 
 **Testing**
@@ -69,3 +72,4 @@ plugin/
 ## 7. Left to the builder
 
 Exact Dalamud SDK version and API level, project template and manifest fields; ImGui table and drag implementation; colours; the `ContentFinderCondition` content-type filter; xUnit version.
+
