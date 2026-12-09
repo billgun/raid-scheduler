@@ -40,6 +40,7 @@ public sealed class MainWindow : Window
     readonly Pending<ApiResult<MeResponse>> notifySave = new();
     readonly ConfirmDialog confirm;
     readonly Action openSettings;
+    readonly Action openCalendar;
     long? cancelAskId;      // the raid whose "Cancel this raid?" question is showing
     long? remindAskId;      // the raid whose "Remind N members?" question is showing
     string? notice;         // last outcome, e.g. "Raid posted." plus any DM failures
@@ -60,12 +61,13 @@ public sealed class MainWindow : Window
 
     sealed record CopyResult(ApiResult<WeekData> Previous, WeekWindow PreviousWindow);
 
-    public MainWindow(Configuration config, ApiClient api, ConfirmDialog confirm, Action openSettings) : base("Raid Scheduler###RaidSchedulerMain")
+    public MainWindow(Configuration config, ApiClient api, ConfirmDialog confirm, Action openSettings, Action openCalendar) : base("Raid Scheduler###RaidSchedulerMain")
     {
         this.config = config;
         this.api = api;
         this.confirm = confirm;
         this.openSettings = openSettings;
+        this.openCalendar = openCalendar;
         confirm.OnPosted = OnRaidPosted;
         Size = new Vector2(760, 560);
         SizeCondition = ImGuiCond.FirstUseEver;
@@ -292,6 +294,8 @@ public sealed class MainWindow : Window
         ImGui.SameLine();
         if (ImGui.Button("Refresh")) { error = null; StartLoad(full: true); }
         if (busy) ImGui.EndDisabled();
+        ImGui.SameLine();
+        if (ImGui.Button("Calendar")) openCalendar();
 
         ImGui.SameLine();
         var monday = window?.MondayLocal ?? viewDate;

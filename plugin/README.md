@@ -31,6 +31,9 @@ Commands: `/raidsched` opens the grid, `/raidsched config` opens settings. Runni
 - Hours after midnight (like 00:00 and 01:00) sit in the column of the evening they belong to.
 - Leaders also get: hover a cell to see who is missing; **shift-drag** down a column to select up to 12 hours; **Confirm raid** to pick a duty, add a title and post to Discord; **Cancel** next to each upcoming raid.
 - A new raid that overlaps a confirmed one is refused until the old one is cancelled.
+- **Several statics:** in settings add one entry per static (name, server URL, the key from `/register` in that server). With two or more, a picker appears in the main window toolbar; the grid, upcoming raids, leader controls and "My notifications" all belong to the chosen static. The window title shows which one.
+- **Calendar:** `/raidsched calendar` or the Calendar button lists upcoming confirmed raids from all your statics by day, and marks raids in different statics that overlap. It only shows; it never blocks a booking.
+
 
 ## How it works (for review)
 
@@ -81,3 +84,13 @@ Needs the new Worker deployed first (the new plugin rejects an old Worker's `/ap
 - [ ] As leader, each upcoming raid has Remind. It asks "Remind N members?" first; Yes posts a new "Raid reminder" message in the channel and DMs, and does not edit the original confirmation.
 - [ ] Double-clicking Yes sends one reminder only. Reminding a raid that has already ended is refused with a message and sends nothing.
 - [ ] A non-leader sees no Remind or Cancel.
+
+### Several statics and the calendar
+- [ ] Settings lists your statics. Add static creates a new entry; each has name, URL and key, a Test connection button and a Remove button. The active one cannot be removed, and at least one always remains.
+- [ ] Test connection works per static, and a key from one static is rejected when typed into another static's entry (it is only ever sent to its own URL).
+- [ ] With two or more statics the main window shows a picker. Choosing another reloads the grid, upcoming raids, leader controls and "My notifications" for that static, and the title shows its name.
+- [ ] Switching with unsaved grid edits is refused with "Unsaved changes. Save or Refresh to discard." The picker is greyed while anything is loading or saving.
+- [ ] Switching closes an open Confirm raid dialog and clears any open Cancel/Remind question.
+- [ ] `/raidsched calendar` and the Calendar button open a separate window that lists upcoming raids from every static, grouped by day with the static's name in brackets.
+- [ ] Two raids at overlapping times in different statics each show a red "overlaps with <other static>". Back-to-back raids do not.
+- [ ] With one static's key wrong or the network off, the calendar shows that static's error and still lists the others.

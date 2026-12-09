@@ -20,6 +20,7 @@ public sealed class Plugin : IDalamudPlugin
     readonly WindowSystem windows = new("RaidScheduler");
     readonly ConfigWindow configWindow;
     readonly MainWindow mainWindow;
+    readonly CalendarWindow calendarWindow;
     readonly ConfirmDialog confirmDialog;
 
     public Plugin(IDalamudPluginInterface pluginInterface, ICommandManager commands, IDataManager dataManager)
@@ -38,14 +39,16 @@ public sealed class Plugin : IDalamudPlugin
 
         configWindow = new ConfigWindow(config, clients);
         confirmDialog = new ConfirmDialog(api, new DutyList(dataManager));
-        mainWindow = new MainWindow(config, api, confirmDialog, ToggleConfig);
+        calendarWindow = new CalendarWindow(config, clients);
+        mainWindow = new MainWindow(config, api, confirmDialog, ToggleConfig, ToggleCalendar);
         windows.AddWindow(configWindow);
         windows.AddWindow(mainWindow);
+        windows.AddWindow(calendarWindow);
         windows.AddWindow(confirmDialog);
 
         commands.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
-            HelpMessage = "Open Raid Scheduler. Use \"/raidsched config\" for settings.",
+            HelpMessage = "Open Raid Scheduler. \"/raidsched config\" for settings, \"/raidsched calendar\" for the calendar.",
         });
         pluginInterface.UiBuilder.Draw += windows.Draw;
         pluginInterface.UiBuilder.OpenConfigUi += ToggleConfig;
@@ -54,14 +57,18 @@ public sealed class Plugin : IDalamudPlugin
 
     void OnCommand(string command, string args)
     {
-        // "/raidsched" opens the grid, "/raidsched config" opens settings.
-        if (args.Trim().Equals("config", StringComparison.OrdinalIgnoreCase)) ToggleConfig();
+        // "/raidsched" opens the grid, "/raidsched config" settings, "/raidsched calendar" the calendar.
+        var arg = args.Trim();
+        if (arg.Equals("config", StringComparison.OrdinalIgnoreCase)) ToggleConfig();
+        else if (arg.Equals("calendar", StringComparison.OrdinalIgnoreCase)) ToggleCalendar();
         else ToggleMain();
     }
 
     void ToggleConfig() => configWindow.Toggle();
 
     void ToggleMain() => mainWindow.Toggle();
+
+    void ToggleCalendar() => calendarWindow.Toggle();
 
     public void Dispose()
     {
