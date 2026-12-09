@@ -13,7 +13,7 @@ public class ApiClientTests
         return (new ApiClient(new HttpClient(h), () => (url, key), timeout), h);
     }
 
-    const string MeJson = """{"memberId":1,"displayName":"Billy","groupId":2,"isLeader":true,"announcePost":true,"memberCount":3,"dmOnCount":2}""";
+    const string MeJson = """{"memberId":1,"displayName":"Billy","groupId":2,"isLeader":true,"announcePost":true,"memberCount":3,"dmOnCount":2,"notifyChannel":true,"notifyDm":false}""";
 
     [Fact]
     public async Task SendsBearerKeyAndTrimsTrailingSlash()
@@ -27,6 +27,8 @@ public class ApiClientTests
         Assert.Equal("Billy", r.Value!.DisplayName);
         Assert.True(r.Value.IsLeader);
         Assert.Equal(2, r.Value.DmOnCount);
+        Assert.True(r.Value.NotifyChannel);
+        Assert.False(r.Value.NotifyDm);
     }
 
     [Fact]
@@ -169,5 +171,61 @@ public class ApiClientTests
         var (c, h) = Make();
         h.Body = "{}";
         Assert.Equal("bad_response", (await c.PutAvailabilityAsync(1, 2, new long[0])).Error!.Code);
+    }
+
+    [Fact]
+    public async Task MeWithoutTheNotifyFieldsIsBadResponse()
+    {
+        var (c, h) = Make();
+        h.Body = """{"memberId":1,"displayName":"Billy","groupId":2,"isLeader":true,"announcePost":true,"memberCount":3,"dmOnCount":2}""";
+        Assert.Equal("bad_response", (await c.GetMeAsync()).Error!.Code);
+    }
+
+    [Fact]
+    public async Task SetNotifySendsOnlyTheGivenFields()
+    {
+        var (c, h) = Make();
+        h.Body = MeJson;
+        var r = await c.SetNotifyAsync(null, false);
+        Assert.Equal("PUT", h.Method);
+        Assert.Equal("https://x.test/api/notify", h.Url);
+        Assert.Equal("""{"dm":false}""", h.RequestBody);
+        Assert.Equal("Billy", r.Value!.DisplayName);
+
+        await c.SetNotifyAsync(true, null);
+        Assert.Equal("""{"channel":true}""", h.RequestBody);
+        await c.SetNotifyAsync(false, true);
+        Assert.Equal("""{"channel":false,"dm":true}""", h.RequestBody);
+    }
+
+    [Fact]
+    public async Task SetNotifyWithNothingToSetSendsNothing()
+    {
+        var (c, h) = Make();
+        var r = await c.SetNotifyAsync(null, null);
+        Assert.False(r.Ok);
+        Assert.Equal(0, h.RequestCount);
+    }
+
+    [Fact]
+    public async Task RemindPostsToTheRaidAndParsesTheAnswer()
+    {
+        var (c, h) = Make();
+        h.Body = """{"raid":{"id":7,"startSlot":1,"endSlot":2,"title":null,"dutyName":null,"status":"confirmed"},"dmFailed":["Bo"]}""";
+        var r = await c.RemindRaidAsync(7);
+        Assert.Equal("POST", h.Method);
+        Assert.Equal("https://x.test/api/raids/7/remind", h.Url);
+        Assert.Null(h.RequestBody);
+        Assert.Equal(new[] { "Bo" }, r.Value!.DmFailed);
+    }
+
+    [Fact]
+    public async Task RemindMapsTheRaidOverError()
+    {
+        var (c, h) = Make();
+        h.Status = HttpStatusCode.Conflict;
+        h.Body = """{"error":"raid_over","message":"This raid has already ended."}""";
+        var r = await c.RemindRaidAsync(7);
+        Assert.Equal(new ApiError(409, "raid_over", "This raid has already ended."), r.Error);
     }
 }

@@ -72,6 +72,10 @@ npm run register
 
 Running `/register` again replaces a member's key.
 
+**Who can join.** By default anyone in the server can `/register`. To limit it, add `raider_role:@Raider` to `/setup`: only members holding that role can register (or get a new key). Re-running `/setup` without `raider_role` keeps the stored role; `any_member:on` removes it. The gate never removes existing members: a leader runs `/remove member:@someone` to remove one (their availability is deleted and their key stops working). Leaders can also `/announce post:on|off`; members use `/notify` and `/unregister`.
+
+**Upgrading an existing deployment.** Apply the new migration to the live database before deploying (`npx wrangler d1 migrations apply raid-scheduler --remote`), deploy, then run `npm run register` so Discord shows the new options.
+
 ## Smoke test
 
 ```sh

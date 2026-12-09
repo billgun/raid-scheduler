@@ -3,8 +3,10 @@ namespace RaidScheduler.Core;
 // Shapes of the Worker's JSON. Property names are camelCase on the wire; ApiClient reads and writes
 // them with JsonSerializerDefaults.Web. Slots are UTC hour indexes (see TimeSlots).
 
+/// <summary>The caller's profile. NotifyChannel/NotifyDm are their own settings; the rest describes the group.</summary>
 public sealed record MeResponse(
-    long MemberId, string DisplayName, long GroupId, bool IsLeader, bool AnnouncePost, int MemberCount, int DmOnCount);
+    long MemberId, string DisplayName, long GroupId, bool IsLeader, bool AnnouncePost, int MemberCount, int DmOnCount,
+    bool NotifyChannel, bool NotifyDm);
 
 public sealed record MemberInfo(long Id, string DisplayName);
 

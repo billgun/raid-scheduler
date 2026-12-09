@@ -292,3 +292,115 @@ describe("notifyRaid", () => {
   });
 });
 
+
+describe("formatRaid reminder", () => {
+  it("has the reminder heading and the same time line", () => {
+    expect(formatRaid({ startSlot: 10, endSlot: 13, title: "prog", dutyName: "P9S" }, "reminder")).toBe(
+      "⏰ **Raid reminder** — P9S — prog\n<t:36000:F> → <t:46800:t> (<t:36000:R>)",
+    );
+  });
+});
+
+describe("POST /api/raids/:id/remind", () => {
+  async function booked(guild: string, opts?: FakeOpts, body: Record<string, unknown> = {}) {
+    const w = await world(guild, opts);
+    const out = await (await w.confirm(w.keys.u1, { startSlot: start, endSlot: start + 2, title: "prog", ...body })).json<any>();
+    w.discord.calls.length = 0;
+    return { w, id: out.raid.id as number };
+  }
+  const remind = (w: Awaited<ReturnType<typeof world>>, key: string, id: number | string) =>
+    w.call("POST", `/api/raids/${id}/remind`, key);
+
+  it("posts a fresh reminder: pings per notifyChannel, DMs per notifyDm, original untouched", async () => {
+    const { w, id } = await booked("gr-rm1");
+    await w.slashAs("notify", { userId: "u2", options: { channel: "off" } });
+    await w.slashAs("notify", { userId: "u3", options: { dm: "off" } });
+    const before = (await w.raidRows())[0];
+    const res = await remind(w, w.keys.u1, id);
+    expect(res.status).toBe(200);
+    const out = await res.json<any>();
+    expect(out.dmFailed).toEqual([]);
+    expect(out.raid).toMatchObject({ id, status: "confirmed", title: "prog" });
+
+    const posts = channelPosts(w.discord);
+    expect(posts).toHaveLength(1);
+    const body = posts[0].args[1] as any;
+    expect(body.content.startsWith(formatRaid({ startSlot: start, endSlot: start + 2, title: "prog" }, "reminder"))).toBe(true);
+    expect(body.content).toContain("<@u1>");
+    expect(body.content).toContain("<@u3>");
+    expect(body.content).not.toContain("<@u2>");
+    expect(body.allowed_mentions).toEqual({ users: ["u1", "u3"] });
+    expect(w.discord.count("editMessage")).toBe(0);
+
+    const dms = dmPosts(w.discord);
+    expect(dms.map((c) => c.args[0]).sort()).toEqual(["dm-u1", "dm-u2"]);
+    expect((dms[0].args[1] as any).content).toMatch(/https:\/\/discord\.com\/channels\/gr-rm1\/\S+\/msg\d+$/);
+
+    const after = (await w.raidRows())[0];
+    expect(after).toEqual(before); // message id and status unchanged
+    expect(await w.raidRows()).toHaveLength(1);
+  });
+
+  it("with announcePost off sends DMs only", async () => {
+    const { w, id } = await booked("gr-rm2");
+    await w.slashAs("announce", { userId: "u1", roles: ["leaderRole"], options: { post: "off" } });
+    expect((await remind(w, w.keys.u1, id)).status).toBe(200);
+    expect(channelPosts(w.discord)).toHaveLength(0);
+    expect(dmPosts(w.discord)).toHaveLength(3);
+  });
+
+  it("returns names whose DMs failed", async () => {
+    const { w, id } = await booked("gr-rm3", { failDmFor: new Set(["u2"]) });
+    const out = await (await remind(w, w.keys.u1, id)).json<any>();
+    expect(out.dmFailed).toEqual(["Bo"]);
+  });
+
+  it("a non-leader or a lost role → 403, nothing sent", async () => {
+    const { w, id } = await booked("gr-rm4");
+    expect((await remind(w, w.keys.u2, id)).status).toBe(403);
+    w.discord.opts.roles.u1 = [];
+    expect((await remind(w, w.keys.u1, id)).status).toBe(403);
+    expect(w.discord.count("createMessage")).toBe(0);
+  });
+
+  it("a cancelled raid → 409 raid_cancelled, nothing sent", async () => {
+    const { w, id } = await booked("gr-rm5");
+    await w.call("DELETE", `/api/raids/${id}`, w.keys.u1);
+    w.discord.calls.length = 0;
+    const res = await remind(w, w.keys.u1, id);
+    expect(res.status).toBe(409);
+    expect((await res.json<any>()).error).toBe("raid_cancelled");
+    expect(w.discord.count("createMessage")).toBe(0);
+  });
+
+  it("an ended raid → 409 raid_over, nothing sent", async () => {
+    const { w, id } = await booked("gr-rm6", undefined, { startSlot: now - 10, endSlot: now - 8 });
+    const res = await remind(w, w.keys.u1, id);
+    expect(res.status).toBe(409);
+    expect((await res.json<any>()).error).toBe("raid_over");
+    expect(w.discord.count("createMessage")).toBe(0);
+  });
+
+  it("a raid that has started but not ended can be reminded", async () => {
+    const { w, id } = await booked("gr-rm7", undefined, { startSlot: now - 1, endSlot: now + 2 });
+    expect((await remind(w, w.keys.u1, id)).status).toBe(200);
+  });
+
+  it("another group's raid, an unknown id or a bad id → 404", async () => {
+    const { w, id } = await booked("gr-rm8");
+    const other = await world("gr-rm8b", { roles: { u1: ["leaderRole"] } });
+    expect((await remind(other, other.keys.u1, id)).status).toBe(404);
+    expect((await remind(w, w.keys.u1, 999999)).status).toBe(404);
+    expect((await remind(w, w.keys.u1, "abc")).status).toBe(404);
+    expect(other.discord.count("createMessage")).toBe(0);
+  });
+
+  it("a channel post failure → 502 discord_post_failed, no DMs", async () => {
+    const { w, id } = await booked("gr-rm9");
+    w.discord.opts.failChannel = true;
+    const res = await remind(w, w.keys.u1, id);
+    expect(res.status).toBe(502);
+    expect((await res.json<any>()).error).toBe("discord_post_failed");
+    expect(dmPosts(w.discord)).toHaveLength(0);
+  });
+});

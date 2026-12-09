@@ -4,7 +4,8 @@ import { DiscordError } from "./discord/rest";
 import { handleCommand, type Interaction } from "./discord/interactions";
 import { apiError, requireMember, type AppEnv } from "./api/auth";
 import { meHandler } from "./api/me";
-import { cancelRaidHandler, createRaidHandler } from "./api/raids";
+import { cancelRaidHandler, createRaidHandler, remindRaidHandler } from "./api/raids";
+import { putNotifyHandler } from "./api/notify";
 import { putAvailabilityHandler, weekHandler } from "./api/week";
 
 export type Deps = {
@@ -48,6 +49,8 @@ export function createApp(deps: Deps): Hono<AppEnv> {
   app.put("/api/availability", putAvailabilityHandler);
   app.post("/api/raids", (c) => createRaidHandler(c, deps.discord));
   app.delete("/api/raids/:id", (c) => cancelRaidHandler(c, deps.discord));
+  app.post("/api/raids/:id/remind", (c) => remindRaidHandler(c, deps.discord));
+  app.put("/api/notify", (c) => putNotifyHandler(c, deps.discord));
 
   return app;
 }
