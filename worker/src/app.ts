@@ -4,7 +4,7 @@ import { DiscordError } from "./discord/rest";
 import type { DiscordOAuth } from "./discord/oauth";
 import { handleCommand, type Interaction } from "./discord/interactions";
 import { apiError, requireMember, requireSession, type AppEnv } from "./api/auth";
-import { joinStaticHandler, listStaticsHandler } from "./api/statics";
+import { joinStaticHandler, leaveStaticHandler, listStaticsHandler } from "./api/statics";
 import { overviewHandler } from "./api/overview";
 import { meHandler } from "./api/me";
 import { cancelRaidHandler, createRaidHandler, remindRaidHandler } from "./api/raids";
@@ -63,6 +63,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
 
   // Routes about the account, not one static: a session is enough. Registered before the per-static middleware.
   app.get("/api/statics", requireSession(deps.now), (c) => listStaticsHandler(c, deps));
+  app.delete("/api/statics/:groupId/membership", requireSession(deps.now), leaveStaticHandler);
   app.get("/api/overview", requireSession(deps.now), overviewHandler);
   app.post("/api/statics/:groupId/join", requireSession(deps.now), (c) => joinStaticHandler(c, deps));
 

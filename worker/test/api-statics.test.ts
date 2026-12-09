@@ -2,6 +2,7 @@ import { env } from "cloudflare:test";
 import { describe, it, expect } from "vitest";
 import { createApp } from "../src/app";
 import { canJoin } from "../src/lib/join";
+import { insertRaid } from "../src/db/raids";
 import { allowAll, fakeDiscord, signedInteraction, slash, type FakeOpts } from "./fakes";
 import { api, makeSession, setupGroup } from "./session-helpers";
 
@@ -195,5 +196,56 @@ describe("the raider gate is shared with /register", () => {
     expect(canJoin({ raiderRoleId: "r1" } as any, ["r1", "x"])).toEqual({ ok: true });
     expect(canJoin({ raiderRoleId: "r1" } as any, ["x"])).toEqual({ ok: false, roleId: "r1" });
     expect(canJoin({ raiderRoleId: "r1" } as any, [])).toEqual({ ok: false, roleId: "r1" });
+  });
+});
+
+describe("DELETE /api/statics/:groupId/membership", () => {
+  const register = (app: any, guildId: string, userId: string) =>
+    app.fetch(signedInteraction(slash("register", { guildId, userId, nick: userId })), env);
+  const memberId = async (gid: number, user: string) =>
+    (await env.DB.prepare("SELECT id FROM members WHERE group_id = ? AND discord_user_id = ?").bind(gid, user).first<{ id: number }>())?.id;
+
+  it("removes the member and their availability, keeps the static, its raids and other members", async () => {
+    const w = world();
+    const gid = await setupGroup(w.app, "gsd-1");
+    await register(w.app, "gsd-1", "usd1");
+    await register(w.app, "gsd-1", "usd2");
+    const m1 = (await memberId(gid, "usd1"))!;
+    const m2 = (await memberId(gid, "usd2"))!;
+    await env.DB.prepare("INSERT INTO availability (member_id, slot) VALUES (?, 5), (?, 5)").bind(m1, m2).run();
+    const raid = await insertRaid(env.DB, { groupId: gid, startSlot: 10, endSlot: 12, title: null, dutyId: null, dutyName: null, messageId: null, createdBy: m1 });
+    const token = await makeSession("usd1");
+    const res = await api(w.app, token)("DELETE", `/api/statics/${gid}/membership`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ groupId: gid, joined: false });
+    expect(await memberId(gid, "usd1")).toBeUndefined();
+    expect(await memberId(gid, "usd2")).toBe(m2);
+    const left = (id: number) => env.DB.prepare("SELECT COUNT(*) AS n FROM availability WHERE member_id = ?").bind(id).first<{ n: number }>();
+    expect((await left(m1))!.n).toBe(0);
+    expect((await left(m2))!.n).toBe(1);
+    const kept = await env.DB.prepare("SELECT created_by FROM raids WHERE id = ?").bind(raid.id).first<any>();
+    expect(kept).toEqual({ created_by: null });
+  });
+
+  it("is idempotent: leaving twice, or a static never joined, is still 200 joined:false", async () => {
+    const w = world();
+    const gid = await setupGroup(w.app, "gsd-2");
+    await register(w.app, "gsd-2", "usd3");
+    const token = await makeSession("usd3");
+    for (let i = 0; i < 2; i++) {
+      const res = await api(w.app, token)("DELETE", `/api/statics/${gid}/membership`);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ groupId: gid, joined: false });
+    }
+    const other = await setupGroup(w.app, "gsd-3");
+    expect((await api(w.app, token)("DELETE", `/api/statics/${other}/membership`)).status).toBe(200);
+  });
+
+  it("needs a session, and a non-numeric or unknown id is 404", async () => {
+    const w = world();
+    expect((await api(w.app, null)("DELETE", "/api/statics/1/membership")).status).toBe(401);
+    const token = await makeSession("usd4");
+    expect((await api(w.app, token)("DELETE", "/api/statics/abc/membership")).status).toBe(404);
+    expect((await api(w.app, token)("DELETE", "/api/statics/999999/membership")).status).toBe(404);
   });
 });

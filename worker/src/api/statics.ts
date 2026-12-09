@@ -1,6 +1,6 @@
 import type { Context } from "hono";
 import { getGroupById, listGroupsForUser } from "../db/groups";
-import { getMember, noteLeader, upsertMemberWithKey } from "../db/members";
+import { deleteMember, getMember, noteLeader, upsertMemberWithKey } from "../db/members";
 import type { Deps } from "../app";
 import { canJoin } from "../lib/join";
 import { generateKey, hashKey } from "../lib/keys";
@@ -78,4 +78,17 @@ export async function joinStaticHandler(c: C, deps: Deps) {
     await hashKey(generateKey()),
   );
   return c.json({ groupId: group.id, name: label(group), joined: true });
+}
+
+/**
+ * DELETE /api/statics/:groupId/membership: the caller leaves a static. Same effect as /unregister: the member and
+ * their availability go, raids they created stay (created_by becomes NULL). Idempotent.
+ */
+export async function leaveStaticHandler(c: C) {
+  const session = c.get("session")!;
+  const idStr = c.req.param("groupId") ?? "";
+  const group = /^\d+$/.test(idStr) && Number.isSafeInteger(Number(idStr)) ? await getGroupById(c.env.DB, Number(idStr)) : null;
+  if (!group) return c.json(apiError("not_found", "No such static."), 404);
+  await deleteMember(c.env.DB, group.id, session.discordUserId);
+  return c.json({ groupId: group.id, joined: false });
 }
