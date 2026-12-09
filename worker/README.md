@@ -94,3 +94,4 @@ This should post in the announce channel, DM members who have DMs on, and return
 - Free plan limit: 50 subrequests per request. A confirm makes about N + 3 Discord calls (2N + 3 the first time, while DM channels are cached), fine up to about 20 members.
 - No scheduled jobs: old availability (more than 4 weeks back) is pruned whenever someone saves.
 - Leader status is checked live against Discord on `/api/me` and on every leader-only action.
+- A new raid that overlaps a confirmed raid in the same group is rejected with 409 `raid_overlaps` before anything is posted. Cancelled raids don't block, and back-to-back raids are fine.

@@ -1,5 +1,5 @@
 ﻿import type { Context } from "hono";
-import { getRaid, insertRaid, markCancelled } from "../db/raids";
+import { getRaid, insertRaid, listRaidsOverlapping, markCancelled } from "../db/raids";
 import { listMembers } from "../db/members";
 import { DiscordError, type DiscordApi } from "../discord/rest";
 import { formatRaid, notifyRaid } from "../notify";
@@ -46,6 +46,13 @@ export async function createRaidHandler(c: Context<AppEnv>, discord: DiscordApi)
     return c.json(apiError("invalid_body", "`dutyId` must be an integer."), 400);
   }
   const dutyId = (body.dutyId ?? null) as number | null;
+
+  // A confirmed raid already covering part of this time blocks a new one (cancelled raids do not).
+  // Checked before anything is posted, so a rejected request sends nothing.
+  const clash = (await listRaidsOverlapping(c.env.DB, member.groupId, startSlot, endSlot)).find((r) => r.status === "confirmed");
+  if (clash) {
+    return c.json(apiError("raid_overlaps", `This overlaps a confirmed raid (id ${clash.id}). Cancel it first.`), 409);
+  }
 
   const members = await listMembers(c.env.DB, member.groupId);
   let result;
@@ -94,4 +101,5 @@ export async function cancelRaidHandler(c: Context<AppEnv>, discord: DiscordApi)
   if (!cancelled) return c.json(apiError("already_cancelled", "This raid is already cancelled."), 409);
   return c.json({ raid: cancelled, dmFailed: result.dmFailed });
 }
+
 

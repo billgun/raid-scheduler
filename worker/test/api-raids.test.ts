@@ -182,6 +182,45 @@ describe("POST /api/raids: notifications", () => {
   });
 });
 
+describe("POST /api/raids: overlap guard", () => {
+  const book = (w: Awaited<ReturnType<typeof world>>, s: number, e: number) => w.confirm(w.keys.u1, { startSlot: s, endSlot: e });
+
+  it("rejects a raid overlapping a confirmed one with 409, posting and saving nothing", async () => {
+    const w = await world("gr-o1");
+    expect((await book(w, start, start + 4)).status).toBe(200);
+    w.discord.calls.length = 0;
+    for (const [s, e] of [[start, start + 4], [start + 2, start + 6], [start - 2, start + 1], [start + 1, start + 2], [start - 3, start + 9]]) {
+      const res = await book(w, s, e);
+      expect(res.status, `${s}-${e}`).toBe(409);
+      expect((await res.json<any>()).error).toBe("raid_overlaps");
+    }
+    expect(w.discord.count("createMessage")).toBe(0);
+    expect(await w.raidRows()).toHaveLength(1);
+  });
+
+  it("allows back-to-back raids (end == next start)", async () => {
+    const w = await world("gr-o2");
+    expect((await book(w, start, start + 2)).status).toBe(200);
+    expect((await book(w, start + 2, start + 4)).status).toBe(200);
+    expect((await book(w, start - 2, start)).status).toBe(200);
+  });
+
+  it("a cancelled raid no longer blocks its time", async () => {
+    const w = await world("gr-o3");
+    const out = await (await book(w, start, start + 3)).json<any>();
+    expect((await book(w, start, start + 3)).status).toBe(409);
+    expect((await w.call("DELETE", `/api/raids/${out.raid.id}`, w.keys.u1)).status).toBe(200);
+    expect((await book(w, start, start + 3)).status).toBe(200);
+  });
+
+  it("another group's raid does not block", async () => {
+    const a = await world("gr-o4a");
+    const b = await world("gr-o4b");
+    expect((await book(a, start, start + 3)).status).toBe(200);
+    expect((await book(b, start, start + 3)).status).toBe(200);
+  });
+});
+
 describe("DELETE /api/raids/:id", () => {
   async function confirmed(guild: string, opts?: FakeOpts) {
     const w = await world(guild, opts);
@@ -252,3 +291,4 @@ describe("notifyRaid", () => {
     expect(r).toEqual({ messageId: null, dmFailed: [] });
   });
 });
+
