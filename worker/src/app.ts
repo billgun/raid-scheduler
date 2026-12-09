@@ -7,6 +7,9 @@ import { apiError, requireMember, type AppEnv } from "./api/auth";
 import { meHandler } from "./api/me";
 import { cancelRaidHandler, createRaidHandler, remindRaidHandler } from "./api/raids";
 import { putNotifyHandler } from "./api/notify";
+import {
+  callbackHandler, exchangeHandler, openLoginHandler, signOutAllHandler, signOutHandler, startLoginHandler,
+} from "./api/auth-login";
 import { putAvailabilityHandler, weekHandler } from "./api/week";
 
 export type Deps = {
@@ -47,6 +50,14 @@ export function createApp(deps: Deps): Hono<AppEnv> {
     }
     return c.json(apiError("unsupported_interaction", "Unsupported interaction type."), 400);
   });
+
+  // Sign-in. Everything here is reachable without an account; each handler protects itself (see auth-login.ts).
+  app.post("/auth/start", (c) => startLoginHandler(c, deps));
+  app.get("/auth/login/:id", (c) => openLoginHandler(c, deps));
+  app.get("/auth/callback", (c) => callbackHandler(c, deps));
+  app.post("/auth/exchange", (c) => exchangeHandler(c, deps));
+  app.post("/auth/signout", (c) => signOutHandler(c, deps));
+  app.post("/auth/signout-all", (c) => signOutAllHandler(c, deps));
 
   app.use("/api/*", requireMember);
   app.get("/api/me", (c) => meHandler(c, deps.discord));
