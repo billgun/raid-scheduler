@@ -103,3 +103,31 @@ export async function cancelRaidHandler(c: Context<AppEnv>, discord: DiscordApi)
 }
 
 
+
+/**
+ * POST /api/raids/:id/remind: a fresh reminder post and DMs for a confirmed raid that hasn't ended.
+ * Same audience rules as confirm (announcePost, each member's own settings). The original message and the
+ * stored raid are left alone.
+ */
+export async function remindRaidHandler(c: Context<AppEnv>, discord: DiscordApi) {
+  const member = c.get("member");
+  if (!(await isLeader(discord, member))) return forbidden(c);
+
+  const idStr = c.req.param("id") ?? "";
+  const raid = /^\d+$/.test(idStr) ? await getRaid(c.env.DB, member.groupId, Number(idStr)) : null;
+  if (!raid) return c.json(apiError("not_found", "No such raid."), 404);
+  if (raid.status === "cancelled") return c.json(apiError("raid_cancelled", "This raid is cancelled."), 409);
+  const nowSlot = Math.floor(Date.now() / 3_600_000);
+  if (raid.endSlot <= nowSlot) return c.json(apiError("raid_over", "This raid has already ended."), 409);
+
+  const members = await listMembers(c.env.DB, member.groupId);
+  let result;
+  try {
+    result = await notifyRaid(discord, c.env.DB, member.group, members, formatRaid(raid, "reminder"));
+  } catch (e) {
+    if (e instanceof DiscordError) return postFailed(c);
+    throw e;
+  }
+  const { discordMessageId: _id, groupId: _g, ...summary } = raid;
+  return c.json({ raid: summary, dmFailed: result.dmFailed });
+}

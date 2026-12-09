@@ -5,10 +5,10 @@ import { DiscordError, type DiscordApi } from "./discord/rest";
 type RaidText = { startSlot: number; endSlot: number; title?: string | null; dutyName?: string | null };
 
 /** The announcement text. Slots are UTC hour indexes; Discord timestamps are unix seconds. */
-export function formatRaid(r: RaidText, kind: "confirmed" | "cancelled" = "confirmed"): string {
+export function formatRaid(r: RaidText, kind: "confirmed" | "cancelled" | "reminder" = "confirmed"): string {
   const start = r.startSlot * 3600;
   const end = r.endSlot * 3600;
-  const head = kind === "confirmed" ? "📅 **Raid confirmed**" : "❌ **Raid cancelled**";
+  const head = { confirmed: "📅 **Raid confirmed**", cancelled: "❌ **Raid cancelled**", reminder: "⏰ **Raid reminder**" }[kind];
   return `${head}${r.dutyName ? ` — ${r.dutyName}` : ""}${r.title ? ` — ${r.title}` : ""}\n<t:${start}:F> → <t:${end}:t> (<t:${start}:R>)`;
 }
 

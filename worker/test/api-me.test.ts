@@ -56,3 +56,16 @@ describe("GET /api/me", () => {
     expect(me).toMatchObject({ memberCount: 2, dmOnCount: 1 });
   });
 });
+
+describe("GET /api/me notification settings", () => {
+  it("includes the caller's own notifyChannel and notifyDm, following /notify", async () => {
+    const app = createApp({ discord: fakeDiscord(), verify: allowAll });
+    const key = await registerKey(app, env, "gn-me", "u1");
+    await registerKey(app, env, "gn-me", "u2");
+    let me = await (await get(app, "/api/me", key)).json<any>();
+    expect([me.notifyChannel, me.notifyDm]).toEqual([true, true]);
+    await app.fetch(signedInteraction(slash("notify", { guildId: "gn-me", userId: "u1", options: { dm: "off" } })), env);
+    me = await (await get(app, "/api/me", key)).json<any>();
+    expect([me.notifyChannel, me.notifyDm]).toEqual([true, false]);
+  });
+});
