@@ -83,6 +83,56 @@ public sealed class MainWindow : Window
 
     bool Busy => load.IsRunning || save.IsRunning || copy.IsRunning;
 
+    /// <summary>Any request at all. Switching static waits for this, so no answer lands on the wrong static.</summary>
+    bool AnyRequestRunning => Busy || RaidBusy || notifySave.IsRunning || upcomingReload.IsRunning;
+
+    /// <summary>The window shows the active static; its name is in the title.</summary>
+    public override void PreDraw()
+    {
+        var s = config.GetActive();
+        WindowName = $"Raid Scheduler - {Calendar.DisplayName(s.Name, config.ActiveIndex)}###RaidSchedulerMain";
+    }
+
+    /// <summary>Switches to another static. Refused with unsaved grid edits; otherwise drops everything that
+    /// belonged to the old static (profile, grid, selection, open questions) and loads the new one.</summary>
+    void TrySwitchStatic(int index)
+    {
+        if (index == config.ActiveIndex || index < 0 || index >= config.Statics.Count) return;
+        if (grid is { IsDirty: true })
+        {
+            error = "Unsaved changes. Save or Refresh to discard.";
+            return;
+        }
+        config.ActiveIndex = index;
+        config.Save();
+
+        me = null; grid = null; window = null;
+        upcoming = new();
+        error = null; notice = null;
+        cancelAskId = null; remindAskId = null;
+        selection.Clear(); selecting = false; dragging = false;
+        confirm.IsOpen = false;
+        viewDate = DateTime.Today;
+        StartLoad(full: true);
+    }
+
+    void DrawStaticPicker()
+    {
+        if (config.Statics.Count < 2) return;
+        var locked = AnyRequestRunning;
+        if (locked) ImGui.BeginDisabled();
+        ImGui.SetNextItemWidth(170);
+        var current = config.ActiveIndex;
+        if (ImGui.BeginCombo("##static", Calendar.DisplayName(config.Statics[current].Name, current)))
+        {
+            for (int i = 0; i < config.Statics.Count; i++)
+                if (ImGui.Selectable($"{Calendar.DisplayName(config.Statics[i].Name, i)}##s{i}", i == current)) TrySwitchStatic(i);
+            ImGui.EndCombo();
+        }
+        if (locked) ImGui.EndDisabled();
+        ImGui.SameLine();
+    }
+
     /// <summary>True while a raid is being posted or cancelled: Confirm and Cancel stay disabled.</summary>
     bool RaidBusy => cancel.IsRunning || remind.IsRunning || confirm.IsBusy;
 
@@ -233,6 +283,7 @@ public sealed class MainWindow : Window
 
     void DrawToolbar()
     {
+        DrawStaticPicker();
         var busy = Busy;
         if (busy) ImGui.BeginDisabled();
         if (ImGui.Button("<")) ChangeWeek(-7);

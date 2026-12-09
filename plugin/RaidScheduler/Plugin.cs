@@ -29,12 +29,14 @@ public sealed class Plugin : IDalamudPlugin
 
         var config = pluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
         config.Initialize(pluginInterface);
+        config.Normalize();
 
         // ApiClient enforces its own 10 second timeout, so the HttpClient's is switched off.
         http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
-        var api = new ApiClient(http, () => (config.ServerUrl, config.MemberKey));
+        var clients = new StaticClients(http, config);
+        var api = clients.ForActive;
 
-        configWindow = new ConfigWindow(config, api);
+        configWindow = new ConfigWindow(config, clients);
         confirmDialog = new ConfirmDialog(api, new DutyList(dataManager));
         mainWindow = new MainWindow(config, api, confirmDialog, ToggleConfig);
         windows.AddWindow(configWindow);
