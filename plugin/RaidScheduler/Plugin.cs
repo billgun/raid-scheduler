@@ -1,0 +1,73 @@
+using Dalamud.Game.Command;
+using Dalamud.Interface.Windowing;
+using Dalamud.Plugin;
+using Dalamud.Plugin.Services;
+using RaidScheduler.Core;
+
+namespace RaidScheduler;
+
+/// <summary>
+/// Plugin entry point. Owns the one HttpClient, the API client and the windows.
+/// Nothing here sends a request by itself: requests only start from a button press (see Pending).
+/// </summary>
+public sealed class Plugin : IDalamudPlugin
+{
+    const string CommandName = "/raidsched";
+
+    readonly IDalamudPluginInterface pluginInterface;
+    readonly ICommandManager commands;
+    readonly HttpClient http;
+    readonly WindowSystem windows = new("RaidScheduler");
+    readonly ConfigWindow configWindow;
+    readonly MainWindow mainWindow;
+    readonly ConfirmDialog confirmDialog;
+
+    public Plugin(IDalamudPluginInterface pluginInterface, ICommandManager commands, IDataManager dataManager)
+    {
+        this.pluginInterface = pluginInterface;
+        this.commands = commands;
+
+        var config = pluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+        config.Initialize(pluginInterface);
+
+        // ApiClient enforces its own 10 second timeout, so the HttpClient's is switched off.
+        http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+        var api = new ApiClient(http, () => (config.ServerUrl, config.MemberKey));
+
+        configWindow = new ConfigWindow(config, api);
+        confirmDialog = new ConfirmDialog(api, new DutyList(dataManager));
+        mainWindow = new MainWindow(config, api, confirmDialog);
+        windows.AddWindow(configWindow);
+        windows.AddWindow(mainWindow);
+        windows.AddWindow(confirmDialog);
+
+        commands.AddHandler(CommandName, new CommandInfo(OnCommand)
+        {
+            HelpMessage = "Open Raid Scheduler. Use \"/raidsched config\" for settings.",
+        });
+        pluginInterface.UiBuilder.Draw += windows.Draw;
+        pluginInterface.UiBuilder.OpenConfigUi += ToggleConfig;
+        pluginInterface.UiBuilder.OpenMainUi += ToggleMain;
+    }
+
+    void OnCommand(string command, string args)
+    {
+        // "/raidsched" opens the grid, "/raidsched config" opens settings.
+        if (args.Trim().Equals("config", StringComparison.OrdinalIgnoreCase)) ToggleConfig();
+        else ToggleMain();
+    }
+
+    void ToggleConfig() => configWindow.Toggle();
+
+    void ToggleMain() => mainWindow.Toggle();
+
+    public void Dispose()
+    {
+        pluginInterface.UiBuilder.Draw -= windows.Draw;
+        pluginInterface.UiBuilder.OpenConfigUi -= ToggleConfig;
+        pluginInterface.UiBuilder.OpenMainUi -= ToggleMain;
+        commands.RemoveHandler(CommandName);
+        windows.RemoveAllWindows();
+        http.Dispose();
+    }
+}

@@ -1,0 +1,406 @@
+using System.Numerics;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Windowing;
+using RaidScheduler.Core;
+
+namespace RaidScheduler;
+
+/// <summary>
+/// The week grid. Network calls only start from a button press or when the window opens, and run as
+/// <see cref="Pending{T}"/>: Draw starts them and picks up the finished result, it never waits.
+/// While any request runs, edits and buttons are disabled, so nothing can be sent twice.
+/// </summary>
+public sealed class MainWindow : Window
+{
+    static readonly TimeZoneInfo Local = TimeZoneInfo.Local;
+    static readonly Vector4 Red = new(1f, 0.4f, 0.4f, 1f);
+
+    readonly Configuration config;
+    readonly ApiClient api;
+
+    // What the last load brought back.
+    MeResponse? me;
+    VisibleHours hours = new(17, 2);
+    WeekWindow? window;
+    WeekGrid? grid;
+    List<RaidSummary> upcoming = new();
+    string? error;
+    DateTime viewDate = DateTime.Today;
+
+    // One request of each kind at a time.
+    readonly Pending<LoadResult> load = new();
+    readonly Pending<ApiResult<bool>> save = new();
+    readonly Pending<CopyResult> copy = new();
+
+    // Leader-only requests. Upcoming raids are reloaded on their own so unsaved grid edits are not lost.
+    readonly Pending<ApiResult<RaidResponse>> cancel = new();
+    readonly Pending<ApiResult<WeekData>> upcomingReload = new();
+    readonly ConfirmDialog confirm;
+    long? cancelAskId;      // the raid whose "Cancel this raid?" question is showing
+    string? notice;         // last outcome, e.g. "Raid posted." plus any DM failures
+
+    // Click-drag painting: the first cell's new state is applied to every cell dragged over.
+    bool dragging;
+    bool dragValue;
+
+    // Leader shift-drag selection inside one day column. Cleared whenever a new grid loads.
+    readonly GridSelection selection = new();
+    bool selecting;
+
+    bool IsLeader => me?.IsLeader == true;
+
+    sealed record LoadResult(
+        ApiResult<MeResponse>? Me, ApiResult<WeekData>? Week, ApiResult<WeekData>? Upcoming,
+        WeekWindow Window, VisibleHours Hours, long NowSlot);
+
+    sealed record CopyResult(ApiResult<WeekData> Previous, WeekWindow PreviousWindow);
+
+    public MainWindow(Configuration config, ApiClient api, ConfirmDialog confirm) : base("Raid Scheduler###RaidSchedulerMain")
+    {
+        this.config = config;
+        this.api = api;
+        this.confirm = confirm;
+        confirm.OnPosted = OnRaidPosted;
+        Size = new Vector2(760, 560);
+        SizeCondition = ImGuiCond.FirstUseEver;
+    }
+
+    bool Busy => load.IsRunning || save.IsRunning || copy.IsRunning;
+
+    /// <summary>True while a raid is being posted or cancelled: Confirm and Cancel stay disabled.</summary>
+    bool RaidBusy => cancel.IsRunning || confirm.IsBusy;
+
+    // ---- leader actions ------------------------------------------------------------------------
+
+    static string DmFailedText(RaidResponse r) =>
+        r.DmFailed.Count == 0 ? "" : $" Couldn't DM: {string.Join(", ", r.DmFailed)} (DMs from this server are off).";
+
+    void OnRaidPosted(RaidResponse r)
+    {
+        notice = "Raid posted." + DmFailedText(r);
+        selection.Clear();
+        StartUpcomingReload();
+    }
+
+    void StartUpcomingReload()
+    {
+        var now = TimeSlots.NowSlot(DateTimeOffset.UtcNow);
+        upcomingReload.TryStart(() => api.GetWeekAsync(now, now + 336));
+    }
+
+    void OnCancelled(ApiResult<RaidResponse> r)
+    {
+        if (!r.Ok) { error = ErrorText.Describe(r.Error!); return; }
+        error = null;
+        notice = "Raid cancelled." + DmFailedText(r.Value!);
+        StartUpcomingReload();
+    }
+
+    void OnUpcomingReloaded(ApiResult<WeekData> r)
+    {
+        if (!r.Ok) { error = ErrorText.Describe(r.Error!); return; }
+        upcoming = UpcomingRaids.Filter(r.Value!.Raids, TimeSlots.NowSlot(DateTimeOffset.UtcNow)).ToList();
+    }
+
+    public override void OnOpen()
+    {
+        // Closing the window must not throw away edits: keep the grid as it is and let the user Save or Refresh.
+        if (grid is { IsDirty: true })
+        {
+            error = "You have unsaved changes. Save, or press Refresh to discard them.";
+            return;
+        }
+        // A load that finished while the window was closed is applied first, so the new load can start.
+        if (load.TryTake(out var stale) && stale is not null) OnLoaded(stale);
+        viewDate = DateTime.Today;
+        StartLoad(full: true);
+    }
+
+    // ---- loading -------------------------------------------------------------------------------
+
+    void StartLoad(bool full)
+    {
+        var h = new VisibleHours(Math.Clamp(config.VisibleStartHour, 0, 23), Math.Clamp(config.VisibleEndHour, 0, 23));
+        var w = WeekWindow.For(viewDate, Local, h.OverflowHours);
+        load.TryStart(() => LoadAsync(w, h, full));
+    }
+
+    async Task<LoadResult> LoadAsync(WeekWindow w, VisibleHours h, bool full)
+    {
+        var now = TimeSlots.NowSlot(DateTimeOffset.UtcNow);
+        ApiResult<MeResponse>? meResult = full ? await api.GetMeAsync() : null;
+        if (meResult is { Ok: false }) return new LoadResult(meResult, null, null, w, h, now); // e.g. bad key: stop here
+
+        var week = await api.GetWeekAsync(w.From, w.To);
+        // "Upcoming" ignores the week being viewed: always from now, 2 weeks ahead.
+        var up = full && week.Ok ? await api.GetWeekAsync(now, now + 336) : null;
+        return new LoadResult(meResult, week, up, w, h, now);
+    }
+
+    void OnLoaded(LoadResult r)
+    {
+        if (r.Me is { Ok: false } meFail) { error = ErrorText.Describe(meFail.Error!); return; }
+        if (r.Week is { Ok: false } weekFail) { error = ErrorText.Describe(weekFail.Error!); return; }
+        error = null;
+        selection.Clear(); // a selection from the previous grid does not apply to this one
+        selecting = false;
+        dragging = false;
+        if (r.Me is { Ok: true }) me = r.Me.Value;
+        hours = r.Hours;
+        window = r.Window;
+        grid = new WeekGrid(r.Window, r.Hours, Local, r.Week!.Value!);
+        if (r.Upcoming is { Ok: true })
+            upcoming = UpcomingRaids.Filter(r.Upcoming.Value!.Raids, r.NowSlot).ToList();
+        else if (r.Upcoming is { Ok: false } upFail)
+            error = ErrorText.Describe(upFail.Error!);
+    }
+
+    void OnSaved(ApiResult<bool> r)
+    {
+        if (r.Ok) { grid?.MarkSaved(); error = null; }
+        else error = ErrorText.Describe(r.Error!);
+    }
+
+    void OnCopied(CopyResult r)
+    {
+        if (!r.Previous.Ok) { error = ErrorText.Describe(r.Previous.Error!); return; }
+        if (grid is null) return;
+        var previousGrid = new WeekGrid(r.PreviousWindow, hours, Local, r.Previous.Value!);
+        grid.CopyFrom(previousGrid);
+        error = null;
+    }
+
+    // ---- drawing -------------------------------------------------------------------------------
+
+    public override void Draw()
+    {
+        // Pick up any finished requests (never blocks).
+        if (load.TryTake(out var loaded) && loaded is not null) OnLoaded(loaded);
+        if (save.TryTake(out var saved) && saved is not null) OnSaved(saved);
+        if (copy.TryTake(out var copied) && copied is not null) OnCopied(copied);
+        if (cancel.TryTake(out var cancelled) && cancelled is not null) OnCancelled(cancelled);
+        if (upcomingReload.TryTake(out var reloaded) && reloaded is not null) OnUpcomingReloaded(reloaded);
+        if (!ImGui.IsMouseDown(ImGuiMouseButton.Left)) { dragging = false; selecting = false; }
+
+        if (error is not null) Ui.ColoredText(Red, error);
+        if (notice is not null) Ui.ColoredText(new Vector4(0.5f, 1f, 0.5f, 1f), notice);
+
+        DrawToolbar();
+        if (grid is null || window is null)
+        {
+            ImGui.TextUnformatted(load.IsRunning ? "Loading..." : "Nothing loaded. Check your settings (/raidsched config), then Refresh.");
+            return;
+        }
+        DrawGrid(grid, window);
+        DrawFooter(grid);
+        DrawLeaderControls(grid);
+        DrawUpcoming();
+    }
+
+    void DrawToolbar()
+    {
+        var busy = Busy;
+        if (busy) ImGui.BeginDisabled();
+        if (ImGui.Button("<")) ChangeWeek(-7);
+        ImGui.SameLine();
+        if (ImGui.Button(">")) ChangeWeek(7);
+        ImGui.SameLine();
+        if (ImGui.Button("Refresh")) { error = null; StartLoad(full: true); }
+        if (busy) ImGui.EndDisabled();
+
+        ImGui.SameLine();
+        var monday = window?.MondayLocal ?? viewDate;
+        ImGui.TextUnformatted($"{(me is null ? "Raid Scheduler" : me.DisplayName)}  |  Week of {monday:MMM d}" + (load.IsRunning ? "  (loading...)" : ""));
+    }
+
+    void ChangeWeek(int days)
+    {
+        if (grid is { IsDirty: true })
+        {
+            error = "Unsaved changes. Save or Refresh to discard.";
+            return;
+        }
+        viewDate = (window?.MondayLocal ?? viewDate).AddDays(days);
+        error = null;
+        StartLoad(full: false);
+    }
+
+    void DrawGrid(WeekGrid g, WeekWindow w)
+    {
+        var busy = Busy;
+        var cellSize = new Vector2(70, 24);
+        if (!ImGui.BeginTable("weekgrid", WeekGrid.Days + 1, ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.Borders)) return;
+
+        ImGui.TableSetupColumn("");
+        for (int d = 0; d < WeekGrid.Days; d++) ImGui.TableSetupColumn(w.MondayLocal.AddDays(d).ToString("ddd d"));
+        ImGui.TableHeadersRow();
+
+        for (int r = 0; r < g.RowCount; r++)
+        {
+            ImGui.TableNextRow();
+            ImGui.TableSetColumnIndex(0);
+            ImGui.TextUnformatted($"{hours.Rows[r]:00}:00");
+            for (int d = 0; d < WeekGrid.Days; d++)
+            {
+                ImGui.TableSetColumnIndex(d + 1);
+                DrawCell(g, d, r, cellSize, busy);
+            }
+        }
+        ImGui.EndTable();
+    }
+
+    void DrawCell(WeekGrid g, int d, int r, Vector2 size, bool busy)
+    {
+        var free = g.FreeCount(d, r);
+        var total = Math.Max(g.MemberCount, 1);
+        var mine = g.IsMine(d, r);
+
+        // Greyer with fewer people free, greener with more, full green when everyone is.
+        var t = (float)free / total;
+        var colour = free == g.MemberCount && free > 0
+            ? new Vector4(0.10f, 0.80f, 0.25f, 1f)
+            : new Vector4(0.25f - 0.10f * t, 0.25f + 0.40f * t, 0.25f - 0.05f * t, 1f);
+        ImGui.PushStyleColor(ImGuiCol.Button, colour);
+        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, colour * 1.15f);
+        ImGui.PushStyleColor(ImGuiCol.ButtonActive, colour * 1.3f);
+        // A white border marks the cells I am free in; a yellow one marks the leader's selection.
+        var selected = selection.Contains(d, r);
+        var border = selected ? new Vector4(1f, 0.85f, 0.1f, 1f) : new Vector4(1f, 1f, 1f, mine ? 1f : 0f);
+        ImGui.PushStyleColor(ImGuiCol.Border, border);
+        ImGui.PushStyleVar(ImGuiStyleVar.FrameBorderSize, selected || mine ? 2f : 0f);
+
+        ImGui.Button($"{free}/{g.MemberCount}##c{d}_{r}", size);
+
+        ImGui.PopStyleVar();
+        ImGui.PopStyleColor(4);
+
+        // Leaders see who is missing when hovering a cell.
+        if (IsLeader && !dragging && !selecting && ImGui.IsItemHovered())
+        {
+            var missing = g.MissingNames(d, r);
+            Ui.Tooltip(missing.Count == 0 ? "Everyone is free" : "Missing: " + string.Join(", ", missing));
+        }
+
+        if (busy) return; // no edits while a request is running
+
+        var hovering = ImGui.IsMouseHoveringRect(ImGui.GetItemRectMin(), ImGui.GetItemRectMax());
+        if (ImGui.IsItemClicked(ImGuiMouseButton.Left))
+        {
+            if (IsLeader && ImGui.GetIO().KeyShift)
+            {
+                // Shift-click starts selecting a range of hours in this column.
+                selection.Start(d, r);
+                selecting = true;
+            }
+            else
+            {
+                // Click toggles; dragging then paints with the first cell's new state.
+                selection.Clear();
+                dragValue = g.Toggle(d, r);
+                dragging = true;
+            }
+        }
+        else if (selecting && hovering)
+        {
+            selection.Extend(d, r);
+        }
+        else if (dragging && hovering)
+        {
+            g.SetCell(d, r, dragValue);
+        }
+    }
+
+    void DrawFooter(WeekGrid g)
+    {
+        var busy = Busy;
+        if (busy) ImGui.BeginDisabled();
+
+        if (ImGui.Button("Copy last week") && window is not null)
+        {
+            var previous = WeekWindow.For(window.MondayLocal.AddDays(-7), Local, hours.OverflowHours);
+            copy.TryStart(async () => new CopyResult(await api.GetWeekAsync(previous.From, previous.To), previous));
+        }
+        ImGui.SameLine();
+        if (ImGui.Button("Save") && window is not null)
+        {
+            // Sends every slot of mine in the window, hidden hours included.
+            var w = window;
+            var slots = g.SlotsToSave();
+            save.TryStart(() => api.PutAvailabilityAsync(w.From, w.To, slots));
+        }
+
+        if (busy) ImGui.EndDisabled();
+        if (g.IsDirty)
+        {
+            ImGui.SameLine();
+            ImGui.TextUnformatted("(unsaved changes)");
+        }
+    }
+
+    /// <summary>Leader only: shows the shift-drag selection and opens the confirm dialog.</summary>
+    void DrawLeaderControls(WeekGrid g)
+    {
+        if (!IsLeader || selecting) return;
+
+        var status = selection.TryGetRange(g, out var start, out var end);
+        if (status == SelectionStatus.None) return; // nothing selected, or it no longer fits this grid
+        ImGui.Separator();
+        if (status == SelectionStatus.TooLong)
+        {
+            Ui.ColoredText(Red, "A raid can be at most 12 hours. Shift-drag a shorter range.");
+            ImGui.SameLine();
+            if (ImGui.Button("Clear selection")) selection.Clear();
+            return;
+        }
+        var s = TimeSlots.ToLocal(start, Local);
+        var e = TimeSlots.ToLocal(end, Local);
+        ImGui.TextUnformatted($"Selected: {s:ddd MMM d, HH:mm} to {e:HH:mm} ({end - start}h)");
+        ImGui.SameLine();
+
+        var busy = Busy || RaidBusy;
+        if (busy) ImGui.BeginDisabled();
+        if (ImGui.Button("Confirm raid") && me is not null) confirm.Open(start, end, me);
+        if (busy) ImGui.EndDisabled();
+        ImGui.SameLine();
+        if (ImGui.Button("Clear selection")) selection.Clear();
+    }
+
+    /// <summary>Confirmed raids that haven't ended, independent of the week being viewed. Leaders can cancel.</summary>
+    void DrawUpcoming()
+    {
+        ImGui.Separator();
+        ImGui.TextUnformatted("Upcoming raids");
+        if (upcoming.Count == 0) ImGui.TextDisabled("None booked.");
+
+        foreach (var raid in upcoming)
+        {
+            var s = TimeSlots.ToLocal(raid.StartSlot, Local);
+            var e = TimeSlots.ToLocal(raid.EndSlot, Local);
+            var what = string.Join(" - ", new[] { raid.DutyName, raid.Title }.Where(x => !string.IsNullOrWhiteSpace(x)));
+            ImGui.TextUnformatted($"{s:ddd MMM d, HH:mm}-{e:HH:mm}  {what}");
+            if (!IsLeader) continue;
+
+            ImGui.SameLine();
+            var busy = RaidBusy;
+            if (busy) ImGui.BeginDisabled();
+            if (cancelAskId == raid.Id)
+            {
+                ImGui.TextUnformatted("Cancel this raid?");
+                ImGui.SameLine();
+                if (ImGui.Button($"Yes##y{raid.Id}"))
+                {
+                    var id = raid.Id;
+                    cancelAskId = null;
+                    cancel.TryStart(() => api.CancelRaidAsync(id));
+                }
+                ImGui.SameLine();
+                if (ImGui.Button($"No##n{raid.Id}")) cancelAskId = null;
+            }
+            else if (ImGui.Button($"Cancel##c{raid.Id}"))
+            {
+                cancelAskId = raid.Id;
+            }
+            if (busy) ImGui.EndDisabled();
+        }
+    }
+}

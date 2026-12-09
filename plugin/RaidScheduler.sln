@@ -1,0 +1,62 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RaidScheduler.Core", "RaidScheduler.Core\RaidScheduler.Core.csproj", "{FDC70E06-944E-41AA-BA30-0FF5C623EB14}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RaidScheduler.Tests", "RaidScheduler.Tests\RaidScheduler.Tests.csproj", "{6EE99CC8-CC40-4CA7-A74B-6FA5F94AB7C3}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RaidScheduler", "RaidScheduler\RaidScheduler.csproj", "{0AC8BE4C-FE2B-4D32-AC44-26DF372BB9D7}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Debug|x64 = Debug|x64
+		Debug|x86 = Debug|x86
+		Release|Any CPU = Release|Any CPU
+		Release|x64 = Release|x64
+		Release|x86 = Release|x86
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{FDC70E06-944E-41AA-BA30-0FF5C623EB14}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{FDC70E06-944E-41AA-BA30-0FF5C623EB14}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{FDC70E06-944E-41AA-BA30-0FF5C623EB14}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{FDC70E06-944E-41AA-BA30-0FF5C623EB14}.Debug|x64.Build.0 = Debug|Any CPU
+		{FDC70E06-944E-41AA-BA30-0FF5C623EB14}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{FDC70E06-944E-41AA-BA30-0FF5C623EB14}.Debug|x86.Build.0 = Debug|Any CPU
+		{FDC70E06-944E-41AA-BA30-0FF5C623EB14}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{FDC70E06-944E-41AA-BA30-0FF5C623EB14}.Release|Any CPU.Build.0 = Release|Any CPU
+		{FDC70E06-944E-41AA-BA30-0FF5C623EB14}.Release|x64.ActiveCfg = Release|Any CPU
+		{FDC70E06-944E-41AA-BA30-0FF5C623EB14}.Release|x64.Build.0 = Release|Any CPU
+		{FDC70E06-944E-41AA-BA30-0FF5C623EB14}.Release|x86.ActiveCfg = Release|Any CPU
+		{FDC70E06-944E-41AA-BA30-0FF5C623EB14}.Release|x86.Build.0 = Release|Any CPU
+		{6EE99CC8-CC40-4CA7-A74B-6FA5F94AB7C3}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{6EE99CC8-CC40-4CA7-A74B-6FA5F94AB7C3}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{6EE99CC8-CC40-4CA7-A74B-6FA5F94AB7C3}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{6EE99CC8-CC40-4CA7-A74B-6FA5F94AB7C3}.Debug|x64.Build.0 = Debug|Any CPU
+		{6EE99CC8-CC40-4CA7-A74B-6FA5F94AB7C3}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{6EE99CC8-CC40-4CA7-A74B-6FA5F94AB7C3}.Debug|x86.Build.0 = Debug|Any CPU
+		{6EE99CC8-CC40-4CA7-A74B-6FA5F94AB7C3}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{6EE99CC8-CC40-4CA7-A74B-6FA5F94AB7C3}.Release|Any CPU.Build.0 = Release|Any CPU
+		{6EE99CC8-CC40-4CA7-A74B-6FA5F94AB7C3}.Release|x64.ActiveCfg = Release|Any CPU
+		{6EE99CC8-CC40-4CA7-A74B-6FA5F94AB7C3}.Release|x64.Build.0 = Release|Any CPU
+		{6EE99CC8-CC40-4CA7-A74B-6FA5F94AB7C3}.Release|x86.ActiveCfg = Release|Any CPU
+		{6EE99CC8-CC40-4CA7-A74B-6FA5F94AB7C3}.Release|x86.Build.0 = Release|Any CPU
+		{0AC8BE4C-FE2B-4D32-AC44-26DF372BB9D7}.Debug|Any CPU.ActiveCfg = Debug|x64
+		{0AC8BE4C-FE2B-4D32-AC44-26DF372BB9D7}.Debug|Any CPU.Build.0 = Debug|x64
+		{0AC8BE4C-FE2B-4D32-AC44-26DF372BB9D7}.Debug|x64.ActiveCfg = Debug|x64
+		{0AC8BE4C-FE2B-4D32-AC44-26DF372BB9D7}.Debug|x64.Build.0 = Debug|x64
+		{0AC8BE4C-FE2B-4D32-AC44-26DF372BB9D7}.Debug|x86.ActiveCfg = Debug|x64
+		{0AC8BE4C-FE2B-4D32-AC44-26DF372BB9D7}.Debug|x86.Build.0 = Debug|x64
+		{0AC8BE4C-FE2B-4D32-AC44-26DF372BB9D7}.Release|Any CPU.ActiveCfg = Release|x64
+		{0AC8BE4C-FE2B-4D32-AC44-26DF372BB9D7}.Release|Any CPU.Build.0 = Release|x64
+		{0AC8BE4C-FE2B-4D32-AC44-26DF372BB9D7}.Release|x64.ActiveCfg = Release|x64
+		{0AC8BE4C-FE2B-4D32-AC44-26DF372BB9D7}.Release|x64.Build.0 = Release|x64
+		{0AC8BE4C-FE2B-4D32-AC44-26DF372BB9D7}.Release|x86.ActiveCfg = Release|x64
+		{0AC8BE4C-FE2B-4D32-AC44-26DF372BB9D7}.Release|x86.Build.0 = Release|x64
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+EndGlobal

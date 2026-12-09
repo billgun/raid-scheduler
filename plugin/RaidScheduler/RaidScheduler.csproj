@@ -1,0 +1,18 @@
+<Project Sdk="Dalamud.NET.Sdk/15.0.0">
+  <PropertyGroup>
+    <Version>0.0.1</Version>
+    <!-- Manifest fields: DalamudPackager builds the plugin manifest from these. -->
+    <Author>billgun</Author>
+    <Name>Raid Scheduler</Name>
+    <Punchline>Find a raid time everyone is free and announce it in Discord.</Punchline>
+    <Description>Members mark weekly availability in game. The raid leader sees the overlap, confirms a time, and a Discord bot announces it.</Description>
+    <RepoUrl>https://github.com/billgun/raid-scheduler</RepoUrl>
+    <Tags>raid;scheduler;discord</Tags>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\RaidScheduler.Core\RaidScheduler.Core.csproj" />
+  </ItemGroup>
+</Project>
