@@ -98,32 +98,6 @@ export async function getAuthedMember(
   return { ...rowToMember(r), group };
 }
 
-export async function getMemberByKeyHash(
-  db: D1Database,
-  keyHash: string,
-): Promise<(Member & { group: Group }) | null> {
-  const r = await db
-    .prepare(
-      `SELECT m.*, g.guild_id AS g_guild_id, g.announce_channel_id AS g_channel,
-              g.leader_role_id AS g_role, g.announce_post AS g_post,
-              g.raider_role_id AS g_raider
-       FROM members m JOIN groups g ON g.id = m.group_id
-       WHERE m.key_hash = ?`,
-    )
-    .bind(keyHash)
-    .first<MemberRow & { g_guild_id: string; g_channel: string; g_role: string; g_post: number; g_raider: string | null }>();
-  if (!r) return null;
-  const group = rowToGroup({
-    id: r.group_id,
-    guild_id: r.g_guild_id,
-    announce_channel_id: r.g_channel,
-    leader_role_id: r.g_role,
-    announce_post: r.g_post,
-    raider_role_id: r.g_raider,
-  });
-  return { ...rowToMember(r), group };
-}
-
 export async function deleteMember(db: D1Database, groupId: number, discordUserId: string): Promise<void> {
   await db.prepare("DELETE FROM members WHERE group_id = ? AND discord_user_id = ?").bind(groupId, discordUserId).run();
 }

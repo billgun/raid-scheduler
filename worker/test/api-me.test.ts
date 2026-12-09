@@ -1,10 +1,10 @@
-﻿import { env } from "cloudflare:test";
+import { env } from "cloudflare:test";
 import { describe, it, expect } from "vitest";
 import { createApp } from "../src/app";
-import { allowAll, fakeDiscord, registerKey, signedInteraction, slash } from "./fakes";
+import { allowAll, fakeDiscord, authHeaders, registerKey, signedInteraction, slash } from "./fakes";
 
 const get = (app: ReturnType<typeof createApp>, path: string, key?: string) =>
-  app.fetch(new Request(`https://worker.test${path}`, { headers: key ? { Authorization: `Bearer ${key}` } : {} }), env);
+  app.fetch(new Request(`https://worker.test${path}`, { headers: key ? authHeaders(key) : {} }), env);
 
 describe("GET /api/me", () => {
   it("no header → 401 unauthorized", async () => {
@@ -16,14 +16,6 @@ describe("GET /api/me", () => {
   it("unknown key → 401", async () => {
     const app = createApp({ discord: fakeDiscord(), verify: allowAll });
     expect((await get(app, "/api/me", "x".repeat(43))).status).toBe(401);
-  });
-  it("rejects rotated key", async () => {
-    const app = createApp({ discord: fakeDiscord(), verify: allowAll });
-    const oldKey = await registerKey(app, env, "ge1", "u1");
-    expect((await get(app, "/api/me", oldKey)).status).toBe(200);
-    const newKey = await registerKey(app, env, "ge1", "u1");
-    expect((await get(app, "/api/me", oldKey)).status).toBe(401);
-    expect((await get(app, "/api/me", newKey)).status).toBe(200);
   });
   it("a key from group A never reads group B", async () => {
     const app = createApp({ discord: fakeDiscord(), verify: allowAll });

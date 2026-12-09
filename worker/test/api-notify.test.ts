@@ -1,14 +1,14 @@
 import { env } from "cloudflare:test";
 import { describe, it, expect } from "vitest";
 import { createApp } from "../src/app";
-import { allowAll, fakeDiscord, registerKey } from "./fakes";
+import { allowAll, fakeDiscord, authHeaders, registerKey } from "./fakes";
 
 const app = createApp({ discord: fakeDiscord(), verify: allowAll });
 const call = (method: string, path: string, key: string | null, body?: string) =>
   app.fetch(
     new Request(`https://worker.test${path}`, {
       method,
-      headers: { ...(key ? { Authorization: `Bearer ${key}` } : {}), "content-type": "application/json" },
+      headers: { ...(key ? authHeaders(key) : {}), "content-type": "application/json" },
       body,
     }),
     env,

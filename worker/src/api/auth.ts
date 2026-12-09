@@ -1,10 +1,9 @@
 ﻿import type { MiddlewareHandler } from "hono";
 import type { Env } from "../env";
 import type { Group } from "../db/groups";
-import { getAuthedMember, getMemberByKeyHash, type Member } from "../db/members";
+import { getAuthedMember, type Member } from "../db/members";
 import { bearerToken, getSessionByToken, touchSession, type Session } from "../db/sessions";
 import type { DiscordApi } from "../discord/rest";
-import { hashKey } from "../lib/keys";
 
 export type AuthedMember = Member & { group: Group };
 export type AppEnv = { Bindings: Env; Variables: { member: AuthedMember; session?: Session } };
@@ -32,7 +31,7 @@ export const requireSession = (now: () => number = Date.now): MiddlewareHandler<
 
 /**
  * Session token + `X-Static: <groupId>` → the caller's membership in that static, as the same AuthedMember the
- * handlers have always used. (The old member-key path is still accepted until it is removed.)
+ * handlers have always used. Member keys are no longer accepted.
  */
 export const requireMember = (now: () => number = Date.now): MiddlewareHandler<AppEnv> => async (c, next) => {
   const token = bearerToken(c.req.header("Authorization"));
@@ -51,10 +50,7 @@ export const requireMember = (now: () => number = Date.now): MiddlewareHandler<A
     return next();
   }
 
-  const keyMember = token ? await getMemberByKeyHash(c.env.DB, await hashKey(token)) : null;
-  if (!keyMember) return c.json(apiError("unauthorized", "Missing or invalid sign-in."), 401);
-  c.set("member", keyMember);
-  await next();
+  return c.json(apiError("unauthorized", "Not signed in. Sign in with Discord in the plugin."), 401);
 };
 
 /** Leader = holds the group's leader role right now, checked live against Discord. */

@@ -71,14 +71,10 @@ const handlers: Record<string, Handler> = {
     if (!ctx.group) return "This server isn't set up yet. Please ask an admin to run /setup first.";
     const gate = canJoin(ctx.group, ctx.roles);
     if (!gate.ok) return `You need the <@&${gate.roleId}> role to join this static.`;
-    const key = generateKey();
-    await upsertMemberWithKey(ctx.db, ctx.group.id, ctx.userId, ctx.displayName, await hashKey(key));
-    return [
-      "Your Raid Scheduler key (only you can see this message):",
-      `Key: \`${key}\``,
-      `Server URL: \`${ctx.origin}\``,
-      "Paste both into /raidsched config in game. Running /register again replaces this key.",
-    ].join("\n");
+    if (ctx.member) return "You're already registered. In game, open the Raid Scheduler plugin and sign in with Discord.";
+    // The table requires a key hash; nobody ever sees this key and no key is accepted for sign-in any more.
+    await upsertMemberWithKey(ctx.db, ctx.group.id, ctx.userId, ctx.displayName, await hashKey(generateKey()));
+    return "You're registered in this static. In game, open the Raid Scheduler plugin and sign in with Discord.";
   },
 
   async notify(ctx) {

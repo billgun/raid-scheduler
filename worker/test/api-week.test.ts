@@ -1,7 +1,7 @@
-﻿import { env } from "cloudflare:test";
+import { env } from "cloudflare:test";
 import { describe, it, expect } from "vitest";
 import { createApp } from "../src/app";
-import { allowAll, fakeDiscord, registerKey } from "./fakes";
+import { allowAll, fakeDiscord, authHeaders, registerKey } from "./fakes";
 
 const app = createApp({ discord: fakeDiscord(), verify: allowAll });
 const now = Math.floor(Date.now() / 3_600_000);
@@ -10,7 +10,7 @@ const req = (path: string, key: string, init: RequestInit = {}) =>
   app.fetch(
     new Request(`https://worker.test${path}`, {
       ...init,
-      headers: { Authorization: `Bearer ${key}`, "content-type": "application/json" },
+      headers: { ...authHeaders(key), "content-type": "application/json" },
     }),
     env,
   );

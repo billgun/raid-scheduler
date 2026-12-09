@@ -1,8 +1,8 @@
-﻿import { env } from "cloudflare:test";
+import { env } from "cloudflare:test";
 import { describe, it, expect } from "vitest";
 import { createApp } from "../src/app";
 import { formatRaid, notifyRaid } from "../src/notify";
-import { allowAll, fakeDiscord, registerKey, signedInteraction, slash, type FakeOpts } from "./fakes";
+import { allowAll, fakeDiscord, authHeaders, registerKey, signedInteraction, slash, type FakeOpts } from "./fakes";
 
 const now = Math.floor(Date.now() / 3_600_000);
 const start = now + 24;
@@ -22,7 +22,7 @@ async function world(guild: string, opts: FakeOpts = {}) {
     app.fetch(
       new Request(`https://worker.test${path}`, {
         method,
-        headers: { Authorization: `Bearer ${key}`, "content-type": "application/json" },
+        headers: { ...authHeaders(key), "content-type": "application/json" },
         body: body === undefined ? undefined : JSON.stringify(body),
       }),
       env,

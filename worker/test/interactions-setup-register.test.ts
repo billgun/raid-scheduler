@@ -1,9 +1,8 @@
-﻿import { env } from "cloudflare:test";
+import { env } from "cloudflare:test";
 import { describe, it, expect } from "vitest";
 import { createApp } from "../src/app";
 import { getGroupByGuild } from "../src/db/groups";
-import { getMember, getMemberByKeyHash } from "../src/db/members";
-import { hashKey } from "../src/lib/keys";
+import { getMember } from "../src/db/members";
 import { allowAll, fakeDiscord, signedInteraction, slash, MANAGE_GUILD } from "./fakes";
 
 const mk = (verify = allowAll) => createApp({ discord: fakeDiscord(), verify });
@@ -42,25 +41,22 @@ describe("/register", () => {
     expect(res.data.flags).toBe(64);
     expect(res.data.content).toContain("ask an admin to run /setup");
   });
-  it("replies ephemeral with a key that authenticates", async () => {
+  it("registers the member, replies ephemeral, and prints no key", async () => {
     const app = mk();
     await post(app, slash("setup", { guildId: "gr1", permissions: MANAGE_GUILD, options: { channel: "c", leader_role: "r" } }));
     const res = await (await post(app, slash("register", { guildId: "gr1", userId: "u9", nick: "Nick" }))).json<any>();
     expect(res.type).toBe(4);
     expect(res.data.flags).toBe(64);
-    const key = res.data.content.match(/`([A-Za-z0-9_-]{43})`/)[1];
-    const m = await getMemberByKeyHash(env.DB, await hashKey(key));
-    expect(m).not.toBeNull();
-    expect(m!.displayName).toBe("Nick");
-    expect(res.data.content).toContain("https://worker.test");
-    expect(res.data.content).toContain("Paste both into /raidsched config in game. Running /register again replaces this key.");
+    expect(res.data.content).not.toMatch(/[A-Za-z0-9_-]{43}/);
+    const g = (await getGroupByGuild(env.DB, "gr1"))!;
+    expect((await getMember(env.DB, g.id, "u9"))!.displayName).toBe("Nick");
   });
   it("display name falls back: nick ?? global_name ?? username", async () => {
     const app = mk();
     await post(app, slash("setup", { guildId: "gr2", permissions: MANAGE_GUILD, options: { channel: "c", leader_role: "r" } }));
     const res = await (await post(app, slash("register", { guildId: "gr2", userId: "u8", globalName: "Glob" }))).json<any>();
-    const key = res.data.content.match(/`([A-Za-z0-9_-]{43})`/)[1];
-    expect((await getMemberByKeyHash(env.DB, await hashKey(key)))!.displayName).toBe("Glob");
+    const g = (await getGroupByGuild(env.DB, "gr2"))!;
+    expect((await getMember(env.DB, g.id, "u8"))!.displayName).toBe("Glob");
   });
 });
 
@@ -113,20 +109,21 @@ describe("raider role", () => {
     expect(await getMember(env.DB, g.id, "u1")).toBeNull();
   });
 
-  it("/register with the role works; later without it is refused and the old key still works", async () => {
+  it("/register with the role works; later without it is refused and the membership stays", async () => {
     const app = mk();
     await setup(app, "gx6", { raider_role: "rr1" });
-    const ok = await register(app, "gx6", "u1", ["rr1"]);
-    const key = ok.data.content.match(/`([A-Za-z0-9_-]{43})`/)[1];
+    await register(app, "gx6", "u1", ["rr1"]);
     const refused = await register(app, "gx6", "u1", []);
     expect(refused.data.content).toContain("<@&rr1>");
-    expect(await getMemberByKeyHash(env.DB, await hashKey(key))).not.toBeNull();
+    const g = (await getGroupByGuild(env.DB, "gx6"))!;
+    expect(await getMember(env.DB, g.id, "u1")).not.toBeNull();
   });
 
   it("with no raider role anyone can register", async () => {
     const app = mk();
     await setup(app, "gx7", {});
-    const res = await register(app, "gx7", "u1", []);
-    expect(res.data.content).toMatch(/`[A-Za-z0-9_-]{43}`/);
+    await register(app, "gx7", "u1", []);
+    const g = (await getGroupByGuild(env.DB, "gx7"))!;
+    expect(await getMember(env.DB, g.id, "u1")).not.toBeNull();
   });
 });

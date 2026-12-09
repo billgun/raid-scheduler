@@ -1,6 +1,8 @@
-﻿import type { DiscordApi } from "../src/discord/rest";
+import type { DiscordApi } from "../src/discord/rest";
 import { DiscordError } from "../src/discord/rest";
 import type { DiscordOAuth } from "../src/discord/oauth";
+import { createSession } from "../src/db/sessions";
+import { generateKey } from "../src/lib/keys";
 
 export type FakeOpts = {
   /** roles per user id; null = user is not in the guild. Unlisted users have no roles. */
@@ -103,7 +105,9 @@ export function slash(name: string, o: SlashOpts = {}) {
 
 export const MANAGE_GUILD = "32"; // 0x20
 
-/** Run /setup (once per guild) and /register through the app; returns the member's key. */
+const staticOfToken = new Map<string, number>();
+
+/** Run /setup (once per guild) and /register through the app, then sign the member in; returns a session token. */
 export async function registerKey(
   app: { fetch: (r: Request, env: any) => Response | Promise<Response> },
   env: unknown,
@@ -113,8 +117,19 @@ export async function registerKey(
 ): Promise<string> {
   const send = async (body: unknown) => (await app.fetch(signedInteraction(body), env)).json() as Promise<any>;
   await send(slash("setup", { guildId, userId: "admin-setup", permissions: MANAGE_GUILD, options: { channel: "chan", leader_role: "leaderRole" } }));
-  const r = await send(slash("register", { guildId, userId, nick: name }));
-  return r.data.content.match(/`([A-Za-z0-9_-]{43})`/)[1];
+  await send(slash("register", { guildId, userId, nick: name }));
+  const db = (env as any).DB as D1Database;
+  const g = await db.prepare("SELECT id FROM groups WHERE guild_id = ?").bind(guildId).first<{ id: number }>();
+  const token = generateKey();
+  await createSession(db, token, { discordUserId: userId, displayName: name, guildsJson: "[]" }, Date.now());
+  staticOfToken.set(token, g!.id);
+  return token;
+}
+
+/** Headers for a token from registerKey: the bearer token plus the static it was made for. */
+export function authHeaders(token: string): Record<string, string> {
+  const id = staticOfToken.get(token);
+  return { Authorization: `Bearer ${token}`, ...(id !== undefined ? { "X-Static": String(id) } : {}) };
 }
 
 export type FakeOAuthOpts = {

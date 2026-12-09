@@ -3,7 +3,7 @@ import { describe, it, expect } from "vitest";
 import { createApp } from "../src/app";
 import { getGroupByGuild } from "../src/db/groups";
 import { getMember } from "../src/db/members";
-import { allowAll, fakeDiscord, registerKey, signedInteraction, slash } from "./fakes";
+import { allowAll, fakeDiscord, authHeaders, registerKey, signedInteraction, slash } from "./fakes";
 
 const now = Math.floor(Date.now() / 3_600_000);
 const app = createApp({ discord: fakeDiscord(), verify: allowAll });
@@ -11,7 +11,7 @@ const send = async (body: unknown) => (await app.fetch(signedInteraction(body), 
 const remove = (guildId: string, callerId: string, target: string, roles: string[] = ["leaderRole"]) =>
   send(slash("remove", { guildId, userId: callerId, roles, options: { member: target } }));
 const me = (key: string) =>
-  app.fetch(new Request("https://worker.test/api/me", { headers: { Authorization: `Bearer ${key}` } }), env);
+  app.fetch(new Request("https://worker.test/api/me", { headers: authHeaders(key) }), env);
 const memberOf = async (guildId: string, userId: string) => {
   const g = await getGroupByGuild(env.DB, guildId);
   return g ? getMember(env.DB, g.id, userId) : null;
@@ -24,7 +24,7 @@ describe("/remove", () => {
     await app.fetch(
       new Request("https://worker.test/api/availability", {
         method: "PUT",
-        headers: { Authorization: `Bearer ${key}`, "content-type": "application/json" },
+        headers: { ...authHeaders(key), "content-type": "application/json" },
         body: JSON.stringify({ from: now, to: now + 100, slots: [now + 1, now + 2] }),
       }),
       env,
@@ -39,7 +39,7 @@ describe("/remove", () => {
     expect(await memberOf("grm1", "u2")).toBeNull();
     const after = await env.DB.prepare("SELECT COUNT(*) AS n FROM availability WHERE member_id = ?").bind(m.id).first<{ n: number }>();
     expect(after!.n).toBe(0);
-    expect((await me(key)).status).toBe(401);
+    expect((await me(key)).status).toBe(403);
   });
 
   it("a non-leader is refused and nothing changes", async () => {
@@ -89,7 +89,7 @@ describe("/remove", () => {
     const res = await remove("grm6", "lead", "u2");
     expect(res.data.content).toContain("Removed");
     expect(await memberOf("grm6", "u2")).toBeNull();
-    expect((await me(key)).status).toBe(401);
+    expect((await me(key)).status).toBe(403);
     const raid = await env.DB.prepare("SELECT created_by FROM raids WHERE group_id = ?").bind(g.id).first<{ created_by: number | null }>();
     expect(raid).not.toBeNull();
     expect(raid!.created_by).toBeNull();

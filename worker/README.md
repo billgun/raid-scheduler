@@ -5,7 +5,7 @@ One Cloudflare Worker that is both the Discord bot (slash commands over the Inte
 Routes:
 
 - `POST /interactions`: Discord slash commands, signature-verified.
-- `GET /api/me`, `GET /api/week`, `PUT /api/availability`, `POST /api/raids`, `DELETE /api/raids/:id`: the plugin API, `Authorization: Bearer <member key>`.
+- `GET /api/me`, `GET /api/week`, `PUT /api/availability`, `POST /api/raids`, `DELETE /api/raids/:id`: the plugin API. Send `Authorization: Bearer <session token>` and `X-Static: <group id>`. Account routes (`GET /api/statics`, `POST /api/statics/:groupId/join`) need only the session token. Sign-in is under `/auth/*` (see Sign-in below).
 
 ## Develop
 
@@ -67,19 +67,19 @@ npm run register
 ### 6. Set up the server
 
 1. An admin with Manage Server runs `/setup channel:#raids leader_role:@Raid Leader`.
-2. Each member runs `/register`. The reply is only visible to them and holds their key and the server URL.
-3. In game: add the dev plugin, paste the server URL and key into `/raidsched config`, then open `/raidsched`.
+2. Each member runs `/register` (or joins from the plugin after signing in with Discord). There is no key to copy any more.
+3. In game: add the dev plugin, sign in with Discord from the plugin, then open `/raidsched`.
 
-Running `/register` again replaces a member's key.
+Sign-in uses Discord OAuth with a code you type back into the plugin, and sessions last 30 days after last use. Set the secret with `npx wrangler secret put DISCORD_CLIENT_SECRET` and add `<worker-url>/auth/callback` as a redirect in the Discord Developer Portal (OAuth2).
 
-**Who can join.** By default anyone in the server can `/register`. To limit it, add `raider_role:@Raider` to `/setup`: only members holding that role can register (or get a new key). Re-running `/setup` without `raider_role` keeps the stored role; `any_member:on` removes it. The gate never removes existing members: a leader runs `/remove member:@someone` to remove one (their availability is deleted and their key stops working). Leaders can also `/announce post:on|off`; members use `/notify` and `/unregister`.
+**Who can join.** By default anyone in the server can `/register`. To limit it, add `raider_role:@Raider` to `/setup`: only members holding that role can register (or get a new key). Re-running `/setup` without `raider_role` keeps the stored role; `any_member:on` removes it. The gate never removes existing members: a leader runs `/remove member:@someone` to remove one (their availability is deleted and they lose access to that static). Leaders can also `/announce post:on|off`; members use `/notify` and `/unregister`.
 
 **Upgrading an existing deployment.** Apply the new migration to the live database before deploying (`npx wrangler d1 migrations apply raid-scheduler --remote`), deploy, then run `npm run register` so Discord shows the new options.
 
 ## Smoke test
 
 ```sh
-curl -H "Authorization: Bearer <key>" https://<worker-url>/api/me
+curl -H "Authorization: Bearer <session token>" -H "X-Static: <group id>" https://<worker-url>/api/me
 ```
 
 Expect JSON with `"isLeader": true` for someone holding the leader role. To confirm a raid an hour or two ahead (slots are UTC hours, `floor(unixSeconds / 3600)`):
@@ -87,7 +87,7 @@ Expect JSON with `"isLeader": true` for someone holding the leader role. To conf
 ```sh
 START=$(( $(date +%s) / 3600 + 2 ))
 curl -X POST https://<worker-url>/api/raids \
-  -H "Authorization: Bearer <key>" -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <session token>" -H "X-Static: <group id>" -H "Content-Type: application/json" \
   -d "{\"startSlot\": $START, \"endSlot\": $((START + 2)), \"title\": \"smoke test\"}"
 ```
 

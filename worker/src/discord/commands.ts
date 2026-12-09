@@ -25,7 +25,7 @@ export const COMMANDS = [
       },
     ],
   },
-  { name: "register", description: "Get your personal key for the Raid Scheduler plugin" },
+  { name: "register", description: "Join this static (then sign in with Discord in the Raid Scheduler plugin)" },
   {
     name: "notify",
     description: "Choose how you are notified about raids (no options shows your current settings)",
