@@ -1,6 +1,13 @@
 ﻿import type { Group } from "../db/groups";
-import { getGroupByGuild, upsertGroup } from "../db/groups";
-import { getMember, touchDisplayName, upsertMemberWithKey, type Member } from "../db/members";
+import { getGroupByGuild, setAnnouncePost, upsertGroup } from "../db/groups";
+import {
+  deleteMember,
+  getMember,
+  setNotify,
+  touchDisplayName,
+  upsertMemberWithKey,
+  type Member,
+} from "../db/members";
 import { generateKey, hashKey } from "../lib/keys";
 import type { DiscordApi } from "./rest";
 
@@ -61,10 +68,45 @@ const handlers: Record<string, Handler> = {
       "Paste both into /raidsched config in game. Running /register again replaces this key.",
     ].join("\n");
   },
+
+  async notify(ctx) {
+    if (!ctx.member) return "You're not registered yet. Run /register first.";
+    const channel = parseOnOff(ctx.opts.channel);
+    const dm = parseOnOff(ctx.opts.dm);
+    if (channel !== undefined || dm !== undefined) {
+      await setNotify(ctx.db, ctx.member.id, { channel, dm });
+    }
+    // Show the values that are now in effect.
+    const nowChannel = channel ?? ctx.member.notifyChannel;
+    const nowDm = dm ?? ctx.member.notifyDm;
+    const state = (b: boolean) => (b ? "on" : "off");
+    return `Your notifications: channel mention ${state(nowChannel)}, DM ${state(nowDm)}.`;
+  },
+
+  async announce(ctx) {
+    if (!ctx.group) return "This server isn't set up yet. Please ask an admin to run /setup first.";
+    // The interaction's own role list is authoritative at this moment.
+    if (!ctx.roles.includes(ctx.group.leaderRoleId)) return "Only leaders can change this.";
+    const post = parseOnOff(ctx.opts.post);
+    if (post === undefined) return "Please choose post:on or post:off.";
+    await setAnnouncePost(ctx.db, ctx.group.id, post);
+    return post
+      ? "Raids will be posted in the announce channel."
+      : "Channel posts are off. Confirm and cancel will send DMs only.";
+  },
+
+  async unregister(ctx) {
+    if (!ctx.group || !ctx.member) return "You're not registered. Run /register first.";
+    await deleteMember(ctx.db, ctx.group.id, ctx.userId);
+    return "You're unregistered and your availability has been deleted. Run /register to join again.";
+  },
 };
 
-export function registerHandler(name: string, h: Handler) {
-  handlers[name] = h;
+/** Boolean options come in as the string choices "on" / "off". */
+function parseOnOff(v: string | undefined): boolean | undefined {
+  if (v === "on") return true;
+  if (v === "off") return false;
+  return undefined;
 }
 
 export async function handleCommand(
