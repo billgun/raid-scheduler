@@ -1,15 +1,25 @@
 ﻿import { Hono } from "hono";
-import type { Env } from "./env";
 import type { DiscordApi } from "./discord/rest";
+import { DiscordError } from "./discord/rest";
 import { handleCommand, type Interaction } from "./discord/interactions";
+import { apiError, requireMember, type AppEnv } from "./api/auth";
+import { meHandler } from "./api/me";
 
 export type Deps = {
   discord: DiscordApi;
   verify: (body: string, sig: string, ts: string) => Promise<boolean>;
 };
 
-export function createApp(deps: Deps): Hono<{ Bindings: Env }> {
-  const app = new Hono<{ Bindings: Env }>();
+export function createApp(deps: Deps): Hono<AppEnv> {
+  const app = new Hono<AppEnv>();
+
+  app.onError((err, c) => {
+    if (err instanceof DiscordError) {
+      return c.json(apiError("discord_error", "Discord rejected a request."), 502);
+    }
+    console.error(err);
+    return c.json(apiError("internal", "Something went wrong."), 500);
+  });
 
   app.post("/interactions", async (c) => {
     const raw = await c.req.text();
@@ -27,8 +37,11 @@ export function createApp(deps: Deps): Hono<{ Bindings: Env }> {
         ),
       );
     }
-    return c.json({ error: "unsupported_interaction", message: "Unsupported interaction type." }, 400);
+    return c.json(apiError("unsupported_interaction", "Unsupported interaction type."), 400);
   });
+
+  app.use("/api/*", requireMember);
+  app.get("/api/me", (c) => meHandler(c, deps.discord));
 
   return app;
 }

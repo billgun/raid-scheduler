@@ -91,3 +91,18 @@ export function slash(name: string, o: SlashOpts = {}) {
 }
 
 export const MANAGE_GUILD = "32"; // 0x20
+
+/** Run /setup (once per guild) and /register through the app; returns the member's key. */
+export async function registerKey(
+  app: { fetch: (r: Request, env: any) => Response | Promise<Response> },
+  env: unknown,
+  guildId: string,
+  userId: string,
+  name = userId,
+): Promise<string> {
+  const send = async (body: unknown) => (await app.fetch(signedInteraction(body), env)).json() as Promise<any>;
+  await send(slash("setup", { guildId, userId: "admin-setup", permissions: MANAGE_GUILD, options: { channel: "chan", leader_role: "leaderRole" } }));
+  const r = await send(slash("register", { guildId, userId, nick: name }));
+  return r.data.content.match(/`([A-Za-z0-9_-]{43})`/)[1];
+}
+
