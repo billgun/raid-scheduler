@@ -6,7 +6,7 @@ using RaidScheduler.Core;
 namespace RaidScheduler;
 
 /// <summary>
-/// Upcoming confirmed raids from every static, by day, with overlaps between statics marked. It only reads: it
+/// Upcoming confirmed raids from every joined static, by day, with overlaps between statics marked. It only reads: it
 /// never changes anything and never blocks a booking. Loads when it opens and on Refresh, one request per static;
 /// a static that fails shows its error and the others still list.
 /// </summary>
@@ -20,6 +20,7 @@ public sealed class CalendarWindow : Window
 
     sealed class Source
     {
+        public long Id;
         public string Name = "";
         public readonly Pending<ApiResult<WeekData>> Load = new();
         public string? Error;
@@ -45,15 +46,14 @@ public sealed class CalendarWindow : Window
     void Reload()
     {
         if (Running) return;
-        config.Normalize();
         var now = TimeSlots.NowSlot(DateTimeOffset.UtcNow);
-        var names = UniqueNames();
+        var joined = config.KnownStatics.ToList();
+        var names = UniqueNames(joined);
         var fresh = new List<Source>();
-        for (int i = 0; i < config.Statics.Count; i++)
+        for (int i = 0; i < joined.Count; i++)
         {
-            var s = config.Statics[i];
-            var src = new Source { Name = names[i] };
-            var client = clients.For(s);
+            var src = new Source { Id = joined[i].GroupId, Name = names[i] };
+            var client = clients.For(joined[i].GroupId);
             src.Load.TryStart(() => client.GetWeekAsync(now, now + 336));
             fresh.Add(src);
         }
@@ -63,12 +63,12 @@ public sealed class CalendarWindow : Window
     }
 
     /// <summary>Display names, made unique so two statics with the same name are still told apart.</summary>
-    List<string> UniqueNames()
+    static List<string> UniqueNames(List<RaidScheduler.Core.StaticInfo> joined)
     {
         var names = new List<string>();
-        for (int i = 0; i < config.Statics.Count; i++)
+        for (int i = 0; i < joined.Count; i++)
         {
-            var baseName = Calendar.DisplayName(config.Statics[i].Name, i);
+            var baseName = Configuration.Label(joined[i]);
             var name = baseName;
             for (int n = 2; names.Contains(name); n++) name = $"{baseName} ({n})";
             names.Add(name);
@@ -84,7 +84,7 @@ public sealed class CalendarWindow : Window
             if (!src.Load.TryTake(out var result) || result is null) continue;
             changed = true;
             if (result.Ok) { src.Error = null; src.Raids = result.Value!.Raids; }
-            else { src.Error = ErrorText.Describe(result.Error!); src.Raids = new(); }
+            else { src.Error = config.Describe(result.Error!, src.Id); src.Raids = new(); }
         }
         if (changed)
             entries = Calendar.Build(sources.Select(s => (s.Name, (IEnumerable<RaidSummary>)s.Raids)), TimeSlots.NowSlot(DateTimeOffset.UtcNow));
@@ -101,6 +101,8 @@ public sealed class CalendarWindow : Window
 
         ImGui.Separator();
         if (!everLoaded) { ImGui.TextDisabled("Nothing loaded yet."); return; }
+        if (!config.IsSignedIn) { ImGui.TextDisabled("Sign in with Discord to see your raids."); return; }
+        if (sources.Count == 0 && !running) { ImGui.TextDisabled("You have not joined any statics yet."); return; }
         if (entries.Count == 0 && !running) { ImGui.TextDisabled("No upcoming raids."); return; }
 
         DateTime? day = null;

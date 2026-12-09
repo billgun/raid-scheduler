@@ -19,11 +19,11 @@ The plugin is built to `plugin/RaidScheduler/bin/x64/Release/RaidScheduler.dll`.
 
 1. In game, type `/xlsettings`, open **Experimental**, and under **Dev Plugin Locations** add the full path to `RaidScheduler.dll` above. Save.
 2. Type `/xlplugins`, open **Dev Tools → Installed Dev Plugins**, and enable **Raid Scheduler**.
-3. In Discord, run `/register` in your server. The reply, visible only to you, has your key and the server URL.
-4. In game, `/raidsched config`. Paste the URL and key, then press **Test connection**. It should say "Connected as <name>".
+3. In game, `/raidsched signin` (or the Sign in with Discord button in the main window). Press **Sign in with Discord**, then **Open in browser**, approve on Discord, and type the code the browser shows into the plugin.
+4. `/raidsched statics` lists the statics in your Discord servers. Press **Join** next to yours.
 5. `/raidsched` opens the week grid.
 
-Commands: `/raidsched` opens the grid, `/raidsched config` opens settings. Running `/register` again replaces your key.
+Commands: `/raidsched` opens the grid, `/raidsched signin` the sign-in window, `/raidsched statics` your statics, `/raidsched config` settings, `/raidsched calendar` the calendar.
 
 ## Using it
 
@@ -31,7 +31,7 @@ Commands: `/raidsched` opens the grid, `/raidsched config` opens settings. Runni
 - Hours after midnight (like 00:00 and 01:00) sit in the column of the evening they belong to.
 - Leaders also get: hover a cell to see who is missing; **shift-drag** down a column to select up to 12 hours; **Confirm raid** to pick a duty, add a title and post to Discord; **Cancel** next to each upcoming raid.
 - A new raid that overlaps a confirmed one is refused until the old one is cancelled.
-- **Several statics:** in settings add one entry per static (name, server URL, the key from `/register` in that server). With two or more, a picker appears in the main window toolbar; the grid, upcoming raids, leader controls and "My notifications" all belong to the chosen static. The window title shows which one.
+- **Several statics:** join each from the Statics window. With two or more, a picker appears in the main window toolbar; the grid, upcoming raids, leader controls and "My notifications" all belong to the chosen static. The window title shows which one.
 - **Calendar:** `/raidsched calendar` or the Calendar button lists upcoming confirmed raids from all your statics by day, and marks raids in different statics that overlap. It only shows; it never blocks a booking.
 
 
@@ -43,7 +43,7 @@ Commands: `/raidsched` opens the grid, `/raidsched config` opens settings. Runni
 - **Hidden hours are kept.** Your slots are kept as a set of slot numbers, and Save sends the whole set for the week, including hours hidden by the visible-hours setting.
 - **No background requests.** Every request starts from a button press or from opening the window. `Pending<T>` runs a request in the background; `Draw` starts it and picks up the result next frame, and never waits. While a request runs its buttons are disabled, which also stops a double click posting two raids.
 - **Errors never crash.** `ApiClient` turns timeouts, offline, bad answers and Worker errors into an `ApiError`, shown inline.
-- **Privacy.** The plugin sends only your key, your availability slots and raid fields. No character name, no Content ID.
+- **Privacy.** The plugin sends only your session token, your availability slots and raid fields. The token is stored in the plugin's config file and sent only to the server address in settings; Discord never gives the plugin your Discord password or token. No character name, no Content ID.
 - **Duties.** The picker is built once from the game's own `ContentFinderCondition` sheet (Raids, Trials including Extreme and Unreal, Ultimates, Chaotic Alliance raid), newest first. No network.
 
 ## In-game checklist
@@ -51,9 +51,8 @@ Commands: `/raidsched` opens the grid, `/raidsched config` opens settings. Runni
 Run through this after building. Each item is something the unit tests can't see.
 
 **Settings**
-- [ ] `/raidsched config` opens settings. Test connection with an empty key says "Enter the server URL and your key in settings first."
-- [ ] With your real key it says "Connected as <name>" (and "(leader)" if you hold the leader role). With a wrong key it says the key isn't valid.
-- [ ] Close and reopen the game: URL, key and hours are still there. No request is made until you press Test connection.
+- [ ] `/raidsched config` opens settings: server URL, who you are signed in as, and the visible hours.
+- [ ] Close and reopen the game: URL, hours, the sign-in and the active static are still there.
 
 **Grid (any member)**
 - [ ] `/raidsched` shows the right week with your saved hours.
@@ -86,12 +85,23 @@ Needs the new Worker deployed first (the new plugin rejects an old Worker's `/ap
 - [ ] A non-leader sees no Remind or Cancel.
 
 ### Several statics and the calendar
-- [ ] Restart the game (or reload the plugin) with two statics set up: the list is the same two entries, no blank "Static 1" has appeared, and the active static is unchanged.
-- [ ] Settings lists your statics. Add static creates a new entry; each has name, URL and key, a Test connection button and a Remove button. The active one cannot be removed, and at least one always remains.
-- [ ] Test connection works per static, and a key from one static is rejected when typed into another static's entry (it is only ever sent to its own URL).
+- [ ] Restart the game (or reload the plugin) with two statics joined: the picker lists the same two, no blank entry has appeared, and the active static is unchanged.
+- [ ] `/raidsched statics` lists the statics in your Discord servers: joined ones say "joined", others have Join. Join works; a server whose raider role you lack refuses with a message about the raider role.
 - [ ] With two or more statics the main window shows a picker. Choosing another reloads the grid, upcoming raids, leader controls and "My notifications" for that static, and the title shows its name.
 - [ ] Switching with unsaved grid edits is refused with "Unsaved changes. Save or Refresh to discard." The picker is greyed while anything is loading or saving.
 - [ ] Switching closes an open Confirm raid dialog and clears any open Cancel/Remind question.
 - [ ] `/raidsched calendar` and the Calendar button open a separate window that lists upcoming raids from every static, grouped by day with the static's name in brackets.
 - [ ] Two raids at overlapping times in different statics each show a red "overlaps with <other static>". Back-to-back raids do not.
-- [ ] With one static's key wrong or the network off, the calendar shows that static's error and still lists the others.
+- [ ] With the network off, the calendar shows the error and nothing crashes.
+
+### Discord sign-in
+- [ ] Not signed in, the main window shows "Sign in with Discord" and no grid. `/raidsched signin` opens the sign-in window.
+- [ ] **Sign in with Discord** then **Open in browser** opens the Discord approval page; after approving, the browser shows a code like `K7M2-9XQ4` and "Never share it".
+- [ ] A wrong code says "That code is wrong. Check it and try again." Five wrong codes end that sign-in ("This sign-in has expired. Start again.") even if the right code is typed afterwards.
+- [ ] The right code signs in and shows your Discord name; the same code a second time is refused.
+- [ ] After signing in your joined statics appear and the main window loads the first one.
+- [ ] **Sign out** clears the sign-in and the main window shows "Sign in with Discord" again.
+- [ ] **Sign out everywhere** asks "Sign out of all devices?" first; after Yes, a copy of the old token (for example from a second computer) gets 401 on the next request.
+- [ ] `/remove` of you in Discord: on the next load that static disappears from the picker (or shows "You are not a member of this static") and your other statics are unaffected.
+- [ ] An old member key (from before sign-in existed) no longer works anywhere.
+- [ ] Restart the game: still signed in, same active static, no request made until the window opens.

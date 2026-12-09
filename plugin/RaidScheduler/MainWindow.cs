@@ -41,6 +41,9 @@ public sealed class MainWindow : Window
     readonly ConfirmDialog confirm;
     readonly Action openSettings;
     readonly Action openCalendar;
+    readonly Action openSignIn;
+    readonly Action openStatics;
+    string? loadedFor;      // "token|static" of the last full load, so a sign-in change reloads and nothing else does
     long? cancelAskId;      // the raid whose "Cancel this raid?" question is showing
     long? remindAskId;      // the raid whose "Remind N members?" question is showing
     string? notice;         // last outcome, e.g. "Raid posted." plus any DM failures
@@ -61,13 +64,15 @@ public sealed class MainWindow : Window
 
     sealed record CopyResult(ApiResult<WeekData> Previous, WeekWindow PreviousWindow);
 
-    public MainWindow(Configuration config, ApiClient api, ConfirmDialog confirm, Action openSettings, Action openCalendar) : base("Raid Scheduler###RaidSchedulerMain")
+    public MainWindow(Configuration config, ApiClient api, ConfirmDialog confirm, Action openSettings, Action openCalendar, Action openSignIn, Action openStatics) : base("Raid Scheduler###RaidSchedulerMain")
     {
         this.config = config;
         this.api = api;
         this.confirm = confirm;
         this.openSettings = openSettings;
         this.openCalendar = openCalendar;
+        this.openSignIn = openSignIn;
+        this.openStatics = openStatics;
         confirm.OnPosted = OnRaidPosted;
         Size = new Vector2(760, 560);
         SizeCondition = ImGuiCond.FirstUseEver;
@@ -91,23 +96,17 @@ public sealed class MainWindow : Window
     /// <summary>The window shows the active static; its name is in the title.</summary>
     public override void PreDraw()
     {
-        var s = config.GetActive();
-        WindowName = $"Raid Scheduler - {Calendar.DisplayName(s.Name, config.ActiveIndex)}###RaidSchedulerMain";
+        var s = config.Active;
+        WindowName = s is null ? "Raid Scheduler###RaidSchedulerMain" : $"Raid Scheduler - {Configuration.Label(s)}###RaidSchedulerMain";
     }
 
-    /// <summary>Switches to another static. Refused with unsaved grid edits; otherwise drops everything that
-    /// belonged to the old static (profile, grid, selection, open questions) and loads the new one.</summary>
-    void TrySwitchStatic(int index)
-    {
-        if (index == config.ActiveIndex || index < 0 || index >= config.Statics.Count) return;
-        if (grid is { IsDirty: true })
-        {
-            error = "Unsaved changes. Save or Refresh to discard.";
-            return;
-        }
-        config.ActiveIndex = index;
-        config.Save();
+    bool CanLoad => config.IsSignedIn && config.Active is not null;
 
+    string LoadKey => $"{config.SessionToken}|{config.ActiveStaticId}";
+
+    /// <summary>Drops everything that belonged to the previous static or sign-in.</summary>
+    void ResetState()
+    {
         me = null; grid = null; window = null;
         upcoming = new();
         error = null; notice = null;
@@ -115,20 +114,46 @@ public sealed class MainWindow : Window
         selection.Clear(); selecting = false; dragging = false;
         confirm.IsOpen = false;
         viewDate = DateTime.Today;
+        loadedFor = null;
+    }
+
+    /// <summary>
+    /// Called by the sign-in and statics windows after the sign-in or the static list changed. Reloads only when the
+    /// sign-in or the active static is different from what is shown (so unsaved grid edits survive a harmless refresh).
+    /// </summary>
+    public void SessionChanged()
+    {
+        if (loadedFor == LoadKey || AnyRequestRunning) { if (!config.IsSignedIn) ResetState(); return; }
+        ResetState();
+        if (IsOpen && CanLoad) StartLoad(full: true);
+    }
+
+    /// <summary>Switches to another static. Refused with unsaved grid edits; otherwise drops everything that
+    /// belonged to the old static (profile, grid, selection, open questions) and loads the new one.</summary>
+    void TrySwitchStatic(long id)
+    {
+        if (id == config.ActiveStaticId || config.KnownStatics.All(s => s.GroupId != id)) return;
+        if (grid is { IsDirty: true })
+        {
+            error = "Unsaved changes. Save or Refresh to discard.";
+            return;
+        }
+        config.ActiveStaticId = id;
+        config.Save();
+        ResetState();
         StartLoad(full: true);
     }
 
     void DrawStaticPicker()
     {
-        if (config.Statics.Count < 2) return;
+        if (config.KnownStatics.Count < 2 || config.Active is not { } current) return;
         var locked = AnyRequestRunning;
         if (locked) ImGui.BeginDisabled();
         ImGui.SetNextItemWidth(170);
-        var current = config.ActiveIndex;
-        if (ImGui.BeginCombo("##static", Calendar.DisplayName(config.Statics[current].Name, current)))
+        if (ImGui.BeginCombo("##static", Configuration.Label(current)))
         {
-            for (int i = 0; i < config.Statics.Count; i++)
-                if (ImGui.Selectable($"{Calendar.DisplayName(config.Statics[i].Name, i)}##s{i}", i == current)) TrySwitchStatic(i);
+            foreach (var s in config.KnownStatics)
+                if (ImGui.Selectable($"{Configuration.Label(s)}##s{s.GroupId}", s.GroupId == current.GroupId)) TrySwitchStatic(s.GroupId);
             ImGui.EndCombo();
         }
         if (locked) ImGui.EndDisabled();
@@ -140,7 +165,7 @@ public sealed class MainWindow : Window
 
     void OnReminded(ApiResult<RaidResponse> r)
     {
-        if (!r.Ok) { error = ErrorText.Describe(r.Error!); return; }
+        if (!r.Ok) { error = config.Describe(r.Error!); return; }
         error = null;
         notice = "Reminder sent." + DmFailedText(r.Value!);
     }
@@ -148,7 +173,7 @@ public sealed class MainWindow : Window
     /// <summary>A toggle answer carries my updated profile: replacing the cached one keeps the confirm warning right.</summary>
     void OnNotifySaved(ApiResult<MeResponse> r)
     {
-        if (!r.Ok) { error = ErrorText.Describe(r.Error!); return; } // the boxes show the cached (server) values again
+        if (!r.Ok) { error = config.Describe(r.Error!); return; } // the boxes show the cached (server) values again
         error = null;
         me = r.Value;
     }
@@ -173,7 +198,7 @@ public sealed class MainWindow : Window
 
     void OnCancelled(ApiResult<RaidResponse> r)
     {
-        if (!r.Ok) { error = ErrorText.Describe(r.Error!); return; }
+        if (!r.Ok) { error = config.Describe(r.Error!); return; }
         error = null;
         notice = "Raid cancelled." + DmFailedText(r.Value!);
         StartUpcomingReload();
@@ -181,7 +206,7 @@ public sealed class MainWindow : Window
 
     void OnUpcomingReloaded(ApiResult<WeekData> r)
     {
-        if (!r.Ok) { error = ErrorText.Describe(r.Error!); return; }
+        if (!r.Ok) { error = config.Describe(r.Error!); return; }
         upcoming = UpcomingRaids.Filter(r.Value!.Raids, TimeSlots.NowSlot(DateTimeOffset.UtcNow)).ToList();
     }
 
@@ -196,13 +221,14 @@ public sealed class MainWindow : Window
         // A load that finished while the window was closed is applied first, so the new load can start.
         if (load.TryTake(out var stale) && stale is not null) OnLoaded(stale);
         viewDate = DateTime.Today;
-        StartLoad(full: true);
+        if (CanLoad) StartLoad(full: true);
     }
 
     // ---- loading -------------------------------------------------------------------------------
 
     void StartLoad(bool full)
     {
+        if (full) loadedFor = LoadKey;
         var h = new VisibleHours(Math.Clamp(config.VisibleStartHour, 0, 23), Math.Clamp(config.VisibleEndHour, 0, 23));
         var w = WeekWindow.For(viewDate, Local, h.OverflowHours);
         load.TryStart(() => LoadAsync(w, h, full));
@@ -222,8 +248,8 @@ public sealed class MainWindow : Window
 
     void OnLoaded(LoadResult r)
     {
-        if (r.Me is { Ok: false } meFail) { error = ErrorText.Describe(meFail.Error!); return; }
-        if (r.Week is { Ok: false } weekFail) { error = ErrorText.Describe(weekFail.Error!); return; }
+        if (r.Me is { Ok: false } meFail) { error = config.Describe(meFail.Error!); return; }
+        if (r.Week is { Ok: false } weekFail) { error = config.Describe(weekFail.Error!); return; }
         error = null;
         selection.Clear(); // a selection from the previous grid does not apply to this one
         selecting = false;
@@ -235,18 +261,18 @@ public sealed class MainWindow : Window
         if (r.Upcoming is { Ok: true })
             upcoming = UpcomingRaids.Filter(r.Upcoming.Value!.Raids, r.NowSlot).ToList();
         else if (r.Upcoming is { Ok: false } upFail)
-            error = ErrorText.Describe(upFail.Error!);
+            error = config.Describe(upFail.Error!);
     }
 
     void OnSaved(ApiResult<bool> r)
     {
         if (r.Ok) { grid?.MarkSaved(); error = null; }
-        else error = ErrorText.Describe(r.Error!);
+        else error = config.Describe(r.Error!);
     }
 
     void OnCopied(CopyResult r)
     {
-        if (!r.Previous.Ok) { error = ErrorText.Describe(r.Previous.Error!); return; }
+        if (!r.Previous.Ok) { error = config.Describe(r.Previous.Error!); return; }
         if (grid is null) return;
         var previousGrid = new WeekGrid(r.PreviousWindow, hours, Local, r.Previous.Value!);
         grid.CopyFrom(previousGrid);
@@ -270,11 +296,24 @@ public sealed class MainWindow : Window
         if (error is not null) Ui.ColoredText(Red, error);
         if (notice is not null) Ui.ColoredText(new Vector4(0.5f, 1f, 0.5f, 1f), notice);
 
+        if (!config.IsSignedIn)
+        {
+            ImGui.TextUnformatted("Sign in with Discord to see your statics.");
+            if (ImGui.Button("Sign in with Discord")) openSignIn();
+            return;
+        }
+        if (config.Active is null)
+        {
+            ImGui.TextUnformatted("You are not in a static yet.");
+            if (ImGui.Button("Join a static")) openStatics();
+            return;
+        }
+
         DrawToolbar();
         DrawMyNotifications();
         if (grid is null || window is null)
         {
-            ImGui.TextUnformatted(load.IsRunning ? "Loading..." : "Nothing loaded. Check your settings (/raidsched config), then Refresh.");
+            ImGui.TextUnformatted(load.IsRunning ? "Loading..." : "Nothing loaded. Press Refresh.");
             return;
         }
         DrawGrid(grid, window);
@@ -296,6 +335,8 @@ public sealed class MainWindow : Window
         if (busy) ImGui.EndDisabled();
         ImGui.SameLine();
         if (ImGui.Button("Calendar")) openCalendar();
+        ImGui.SameLine();
+        if (ImGui.Button("Statics")) openStatics();
 
         ImGui.SameLine();
         var monday = window?.MondayLocal ?? viewDate;

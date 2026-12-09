@@ -22,6 +22,8 @@ public sealed class Plugin : IDalamudPlugin
     readonly MainWindow mainWindow;
     readonly CalendarWindow calendarWindow;
     readonly ConfirmDialog confirmDialog;
+    readonly SignInWindow signInWindow;
+    readonly StaticsWindow staticsWindow;
 
     public Plugin(IDalamudPluginInterface pluginInterface, ICommandManager commands, IDataManager dataManager)
     {
@@ -30,17 +32,24 @@ public sealed class Plugin : IDalamudPlugin
 
         var config = pluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
         config.Initialize(pluginInterface);
-        config.Normalize();
 
         // ApiClient enforces its own 10 second timeout, so the HttpClient's is switched off.
         http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
         var clients = new StaticClients(http, config);
         var api = clients.ForActive;
 
-        configWindow = new ConfigWindow(config, clients);
+        // The sign-in and statics windows tell the main window when the sign-in or the active static changed.
+        MainWindow? main = null;
+        void SessionChanged() => main?.SessionChanged();
+
+        signInWindow = new SignInWindow(config, clients, SessionChanged);
+        staticsWindow = new StaticsWindow(config, clients, ToggleSignIn, SessionChanged);
+        configWindow = new ConfigWindow(config, ToggleSignIn, ToggleStatics);
         confirmDialog = new ConfirmDialog(api, new DutyList(dataManager));
         calendarWindow = new CalendarWindow(config, clients);
-        mainWindow = new MainWindow(config, api, confirmDialog, ToggleConfig, ToggleCalendar);
+        mainWindow = main = new MainWindow(config, api, confirmDialog, ToggleConfig, ToggleCalendar, ToggleSignIn, ToggleStatics);
+        windows.AddWindow(signInWindow);
+        windows.AddWindow(staticsWindow);
         windows.AddWindow(configWindow);
         windows.AddWindow(mainWindow);
         windows.AddWindow(calendarWindow);
@@ -48,7 +57,7 @@ public sealed class Plugin : IDalamudPlugin
 
         commands.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
-            HelpMessage = "Open Raid Scheduler. \"/raidsched config\" for settings, \"/raidsched calendar\" for the calendar.",
+            HelpMessage = "Open Raid Scheduler. \"/raidsched signin\" to sign in, \"/raidsched statics\" for your statics, \"/raidsched config\" for settings, \"/raidsched calendar\" for the calendar.",
         });
         pluginInterface.UiBuilder.Draw += windows.Draw;
         pluginInterface.UiBuilder.OpenConfigUi += ToggleConfig;
@@ -61,12 +70,18 @@ public sealed class Plugin : IDalamudPlugin
         var arg = args.Trim();
         if (arg.Equals("config", StringComparison.OrdinalIgnoreCase)) ToggleConfig();
         else if (arg.Equals("calendar", StringComparison.OrdinalIgnoreCase)) ToggleCalendar();
+        else if (arg.Equals("signin", StringComparison.OrdinalIgnoreCase)) ToggleSignIn();
+        else if (arg.Equals("statics", StringComparison.OrdinalIgnoreCase)) ToggleStatics();
         else ToggleMain();
     }
 
     void ToggleConfig() => configWindow.Toggle();
 
     void ToggleMain() => mainWindow.Toggle();
+
+    void ToggleSignIn() => signInWindow.Toggle();
+
+    void ToggleStatics() => staticsWindow.Toggle();
 
     void ToggleCalendar() => calendarWindow.Toggle();
 

@@ -1,19 +1,8 @@
 using Dalamud.Configuration;
 using Dalamud.Plugin;
+using RaidScheduler.Core;
 
 namespace RaidScheduler;
-
-/// <summary>One static: a name of your choice, its Worker's address and your key for it (from /register).</summary>
-[Serializable]
-public sealed class StaticConfig
-{
-    public string Name { get; set; } = "";
-
-    /// <summary>The Worker's address. Editable, as the Dalamud guidelines recommend.</summary>
-    public string Url { get; set; } = Configuration.DefaultUrl;
-
-    public string Key { get; set; } = "";
-}
 
 /// <summary>Settings saved by Dalamud as the plugin's JSON config.</summary>
 [Serializable]
@@ -21,15 +10,23 @@ public class Configuration : IPluginConfiguration
 {
     public const string DefaultUrl = "https://raid-scheduler.billgun.workers.dev";
 
-    public int Version { get; set; } = 2;
+    public int Version { get; set; } = 3;
 
-    /// <summary>Every static you belong to. Never empty after <see cref="Normalize"/>.</summary>
+    /// <summary>The Worker's address. Editable, as the Dalamud guidelines recommend.</summary>
+    public string ServerUrl { get; set; } = DefaultUrl;
+
+    /// <summary>The session token from signing in with Discord. Treat it like a password; it is only ever sent to <see cref="ServerUrl"/>.</summary>
+    public string SessionToken { get; set; } = "";
+
+    public string SignedInAs { get; set; } = "";
+
+    /// <summary>The static the main window shows. 0 = none.</summary>
+    public long ActiveStaticId { get; set; }
+
+    /// <summary>The statics you have joined, cached from the last statics list (for the picker and the calendar).</summary>
     // Starts empty on purpose: Dalamud loads the saved file with Newtonsoft, which ADDS saved items to a list
     // that already has some, so a default entry here would be duplicated at the front on every restart.
-    public List<StaticConfig> Statics { get; set; } = new();
-
-    /// <summary>Which static the main window shows.</summary>
-    public int ActiveIndex { get; set; }
+    public List<StaticInfo> KnownStatics { get; set; } = new();
 
     /// <summary>Visible grid rows: StartHour through EndHour (exclusive, may wrap past midnight).</summary>
     public int VisibleStartHour { get; set; } = 17;
@@ -41,16 +38,49 @@ public class Configuration : IPluginConfiguration
 
     public void Save() => pluginInterface?.SavePluginConfig(this);
 
-    /// <summary>Repairs the list after loading or editing: at least one static, and a valid active index.</summary>
-    public void Normalize()
+    public bool IsSignedIn => !string.IsNullOrWhiteSpace(SessionToken);
+
+    /// <summary>The active static, or null when none is chosen (or it is no longer in the joined list).</summary>
+    public StaticInfo? Active => KnownStatics.FirstOrDefault(s => s.GroupId == ActiveStaticId);
+
+    public static string Label(StaticInfo s) => string.IsNullOrWhiteSpace(s.Name) ? $"Static {s.GroupId}" : s.Name;
+
+    /// <summary>Replaces the cached list with the joined ones from a fresh statics list, and keeps the active one valid.</summary>
+    public void SetStatics(IEnumerable<StaticInfo> all)
     {
-        if (Statics.Count == 0) Statics.Add(new StaticConfig());
-        ActiveIndex = Math.Clamp(ActiveIndex, 0, Statics.Count - 1);
+        KnownStatics = all.Where(s => s.Joined).ToList();
+        if (Active is null) ActiveStaticId = KnownStatics.FirstOrDefault()?.GroupId ?? 0;
+        Save();
     }
 
-    public StaticConfig GetActive()
+    /// <summary>Forgets the sign-in on this computer (the server side is ended separately by the sign-out calls).</summary>
+    public void ClearSession()
     {
-        Normalize();
-        return Statics[ActiveIndex];
+        SessionToken = "";
+        SignedInAs = "";
+        ActiveStaticId = 0;
+        KnownStatics = new();
+        Save();
+    }
+
+    /// <summary>
+    /// The line to show for an error, with the side effects an error should have: a 401 means the sign-in is gone,
+    /// so it is cleared here; "not a member" means that static is gone for me, so it is dropped from the cache.
+    /// </summary>
+    public string Describe(ApiError e, long? staticId = null)
+    {
+        if (e.Code == "unauthorized" && IsSignedIn)
+        {
+            ClearSession();
+            return "Your sign-in expired. Sign in again.";
+        }
+        if (e.Code == "not_a_member")
+        {
+            var id = staticId ?? ActiveStaticId;
+            KnownStatics = KnownStatics.Where(s => s.GroupId != id).ToList();
+            if (ActiveStaticId == id) ActiveStaticId = KnownStatics.FirstOrDefault()?.GroupId ?? 0;
+            Save();
+        }
+        return ErrorText.Describe(e);
     }
 }
