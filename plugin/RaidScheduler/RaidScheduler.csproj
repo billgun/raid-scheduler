@@ -9,6 +9,7 @@
     <RepoUrl>https://github.com/billgun/raid-scheduler</RepoUrl>
     <Tags>raid;scheduler;discord</Tags>
     <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 
   <ItemGroup>
