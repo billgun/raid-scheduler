@@ -1,6 +1,6 @@
 # Raid Scheduler: project context
 
-Last updated: 2026-12-09 (end of Phase 3, Discord sign-in).
+Last updated: 2026-12-10 (plugin redesign built on branch `plugin-redesign`, not yet merged, deployed or run in game).
 
 ## What it is
 A Discord-driven raid scheduler for FFXIV statics.
@@ -16,6 +16,13 @@ A Discord-driven raid scheduler for FFXIV statics.
 - Remote D1 is at migrations 0001-0004. Worker version 4c5db30f. 6 slash commands registered: /setup /register /notify /announce /remove /unregister.
 - Tests: worker 157 passing, plugin Core 97 passing.
 - NOT yet run in game: the in-game checklists in `plugin/README.md` (notifications, Remind, gear button, several statics, Discord sign-in).
+
+## Plugin redesign (branch plugin-redesign; scope: docs/specs/2026-12-10-plugin-redesign-scope.md, plan: docs/plans/2026-12-10-plugin-redesign.md)
+- Window: left column (All calendars, statics with a gold crown for ones you lead, Join, Refresh list), calendar on the right. Best raid blocks (raid length and days per week, kept in the config), raiders list, Confirm on a block for leaders, Leave static for members.
+- New Worker routes: `GET /api/overview?from&to` (session only, confirmed raids of joined statics, one query, no Discord calls), `DELETE /api/statics/:groupId/membership` (leave; raids stay, availability goes), `isLeader` on `GET /api/statics` (live Discord role check, joined statics only, a failure gives false).
+- Migration 0005 adds `members.is_leader` (nullable). It is a DISPLAY-ONLY cache written by every live leader check (`liveLeader` in api/auth.ts) and returned per member by `/api/week`. Authorization is still the live check. NOT applied to the remote D1 yet: ask the user first, and check row counts before and after.
+- Core: `BestBlocks`, `Overlaps`, `CellSlots`. The old CalendarWindow (`/raidsched calendar`) still exists but has no button any more.
+- Deferred (see the scope doc): in-game create static, right-click invite, in-game pings, reaching people outside Discord servers, Discord `/availability`.
 
 ## How sign-in works
 Type-back code flow, so a stolen link alone cannot sign anyone in.

@@ -85,14 +85,25 @@ Needs the new Worker deployed first (the new plugin rejects an old Worker's `/ap
 - [ ] A non-leader sees no Remind or Cancel.
 
 ### Several statics and the calendar
-- [ ] Restart the game (or reload the plugin) with two statics joined: the picker lists the same two, no blank entry has appeared, and the active static is unchanged.
+- [ ] Restart the game (or reload the plugin) with two statics joined: the left column lists the same two, no blank entry has appeared, and the active static is unchanged.
 - [ ] `/raidsched statics` lists the statics in your Discord servers: joined ones say "joined", others have Join. Join works; a server whose raider role you lack refuses with a message about the raider role.
-- [ ] With two or more statics the main window shows a picker. Choosing another reloads the grid, upcoming raids, leader controls and "My notifications" for that static, and the title shows its name.
-- [ ] Switching with unsaved grid edits is refused with "Unsaved changes. Save or Refresh to discard." The picker is greyed while anything is loading or saving.
+- [ ] The main window has a left column with All calendars and each joined static. Choosing a static reloads the grid, upcoming raids, leader controls and "My notifications" for that static, and the title shows its name.
+- [ ] Switching with unsaved grid edits is refused with "Unsaved changes. Save or Refresh to discard." The left column is greyed while anything is loading or saving.
 - [ ] Switching closes an open Confirm raid dialog and clears any open Cancel/Remind question.
-- [ ] `/raidsched calendar` and the Calendar button open a separate window that lists upcoming raids from every static, grouped by day with the static's name in brackets.
+- [ ] `/raidsched calendar` opens a separate window (the old list view; the main window's All calendars replaces the Calendar button) that lists upcoming raids from every static, grouped by day with the static's name in brackets.
 - [ ] Two raids at overlapping times in different statics each show a red "overlaps with <other static>". Back-to-back raids do not.
 - [ ] With the network off, the calendar shows the error and nothing crashes.
+
+### Redesigned window (crowns, all calendars, best blocks, roster, leave)
+- [ ] Statics you lead in Discord (leader role) show a gold crown at the right of their name in the left column; statics where you are only a member have none. "Refresh list" updates the crowns.
+- [ ] **All calendars**: one week of confirmed raids from every joined static, each static in its own colour with its first letter. Hours where two statics have a raid at once are amber with a count, and "Overlaps this week" names both statics. Back-to-back raids are not marked.
+- [ ] Clicking a single raid in All calendars opens that static. The < and > buttons change the week, Refresh reloads, and nothing is requested until you press something.
+- [ ] A static view shows "Best raid blocks this week": the raid length (1 to 5, default 3) and raid days per week (1 to 4, default 2) buttons change the list at once and are still set after a restart. Each block shows local times and "N of M free the whole block".
+- [ ] Marking yourself free and pressing Save updates the best blocks (the grid reloads after saving). Blocks in the past, in an hour nobody is free, or on top of a confirmed raid never appear.
+- [ ] As leader, each block has Confirm, which opens the confirm dialog with that start and end. As member there is no Confirm and the text says only the leader can confirm raids.
+- [ ] The Raiders list shows everyone, a crown by the leader(s) and "(you)" by you. A crown can lag until that person was last checked; it is display only.
+- [ ] As member, **Leave static** asks first (availability is deleted, rejoining starts empty). After Yes the static disappears from the list and All calendars opens. Leaders are not offered Leave.
+- [ ] Leaving then Join again (Your statics window) works, and your raids created before leaving still show in the static.
 
 ### Discord sign-in
 - [ ] Not signed in, the main window shows "Sign in with Discord" and no grid. `/raidsched signin` opens the sign-in window.
