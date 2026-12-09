@@ -1,5 +1,6 @@
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
 using Dalamud.Interface.Windowing;
 using RaidScheduler.Core;
 
@@ -68,6 +69,14 @@ public sealed class MainWindow : Window
         confirm.OnPosted = OnRaidPosted;
         Size = new Vector2(760, 560);
         SizeCondition = ImGuiCond.FirstUseEver;
+
+        // A gear in the title bar, top right, opens the settings window.
+        TitleBarButtons.Add(new TitleBarButton
+        {
+            Icon = FontAwesomeIcon.Cog,
+            Click = _ => openSettings(),
+            ShowTooltip = () => Ui.Tooltip("Settings"),
+        });
     }
 
     bool Busy => load.IsRunning || save.IsRunning || copy.IsRunning;
@@ -231,7 +240,6 @@ public sealed class MainWindow : Window
         if (ImGui.Button("Refresh")) { error = null; StartLoad(full: true); }
         if (busy) ImGui.EndDisabled();
         ImGui.SameLine();
-        if (ImGui.Button("Settings")) openSettings();
 
         ImGui.SameLine();
         var monday = window?.MondayLocal ?? viewDate;
