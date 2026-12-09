@@ -19,6 +19,7 @@ public sealed class Plugin : IDalamudPlugin
     readonly HttpClient http;
     readonly WindowSystem windows = new("RaidScheduler");
     readonly ConfigWindow configWindow;
+    readonly MainWindow mainWindow;
 
     public Plugin(IDalamudPluginInterface pluginInterface, ICommandManager commands)
     {
@@ -33,7 +34,9 @@ public sealed class Plugin : IDalamudPlugin
         var api = new ApiClient(http, () => (config.ServerUrl, config.MemberKey));
 
         configWindow = new ConfigWindow(config, api);
+        mainWindow = new MainWindow(config, api);
         windows.AddWindow(configWindow);
+        windows.AddWindow(mainWindow);
 
         commands.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
@@ -41,20 +44,25 @@ public sealed class Plugin : IDalamudPlugin
         });
         pluginInterface.UiBuilder.Draw += windows.Draw;
         pluginInterface.UiBuilder.OpenConfigUi += ToggleConfig;
+        pluginInterface.UiBuilder.OpenMainUi += ToggleMain;
     }
 
     void OnCommand(string command, string args)
     {
-        // The main window arrives in the next task; until then the command opens settings.
-        ToggleConfig();
+        // "/raidsched" opens the grid, "/raidsched config" opens settings.
+        if (args.Trim().Equals("config", StringComparison.OrdinalIgnoreCase)) ToggleConfig();
+        else ToggleMain();
     }
 
     void ToggleConfig() => configWindow.Toggle();
+
+    void ToggleMain() => mainWindow.Toggle();
 
     public void Dispose()
     {
         pluginInterface.UiBuilder.Draw -= windows.Draw;
         pluginInterface.UiBuilder.OpenConfigUi -= ToggleConfig;
+        pluginInterface.UiBuilder.OpenMainUi -= ToggleMain;
         commands.RemoveHandler(CommandName);
         windows.RemoveAllWindows();
         http.Dispose();
