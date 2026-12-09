@@ -3,7 +3,7 @@ import { getRaid, insertRaid, listRaidsOverlapping, markCancelled } from "../db/
 import { listMembers } from "../db/members";
 import { DiscordError, type DiscordApi } from "../discord/rest";
 import { formatRaid, notifyRaid } from "../notify";
-import { apiError, isLeader, type AppEnv } from "./auth";
+import { apiError, liveLeader, type AppEnv } from "./auth";
 
 const MAX_RAID_SLOTS = 12;
 const MAX_TEXT = 100;
@@ -24,7 +24,7 @@ const postFailed = (c: Context<AppEnv>) =>
 
 export async function createRaidHandler(c: Context<AppEnv>, discord: DiscordApi) {
   const member = c.get("member");
-  if (!(await isLeader(discord, member))) return forbidden(c); // checked live, every time
+  if ((await liveLeader(discord, c.env.DB, member)) !== true) return forbidden(c); // checked live, every time
 
   const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body || typeof body !== "object") return c.json(apiError("invalid_body", "Body must be a JSON object."), 400);
@@ -79,7 +79,7 @@ export async function createRaidHandler(c: Context<AppEnv>, discord: DiscordApi)
 
 export async function cancelRaidHandler(c: Context<AppEnv>, discord: DiscordApi) {
   const member = c.get("member");
-  if (!(await isLeader(discord, member))) return forbidden(c);
+  if ((await liveLeader(discord, c.env.DB, member)) !== true) return forbidden(c);
 
   const idStr = c.req.param("id") ?? "";
   const raid = /^\d+$/.test(idStr) ? await getRaid(c.env.DB, member.groupId, Number(idStr)) : null;
@@ -111,7 +111,7 @@ export async function cancelRaidHandler(c: Context<AppEnv>, discord: DiscordApi)
  */
 export async function remindRaidHandler(c: Context<AppEnv>, discord: DiscordApi) {
   const member = c.get("member");
-  if (!(await isLeader(discord, member))) return forbidden(c);
+  if ((await liveLeader(discord, c.env.DB, member)) !== true) return forbidden(c);
 
   const idStr = c.req.param("id") ?? "";
   const raid = /^\d+$/.test(idStr) ? await getRaid(c.env.DB, member.groupId, Number(idStr)) : null;

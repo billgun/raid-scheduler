@@ -8,6 +8,8 @@ export type Member = {
   notifyChannel: boolean;
   notifyDm: boolean;
   dmChannelId: string | null;
+  /** Cached, display only; see migration 0005. Authorization uses the live check. */
+  isLeader: boolean | null;
 };
 
 type MemberRow = {
@@ -18,6 +20,7 @@ type MemberRow = {
   notify_channel: number;
   notify_dm: number;
   dm_channel_id: string | null;
+  is_leader: number | null;
 };
 
 export function rowToMember(r: MemberRow): Member {
@@ -29,7 +32,18 @@ export function rowToMember(r: MemberRow): Member {
     notifyChannel: r.notify_channel === 1,
     notifyDm: r.notify_dm === 1,
     dmChannelId: r.dm_channel_id,
+    isLeader: r.is_leader === null ? null : r.is_leader === 1,
   };
+}
+
+/** Records the live leader result. Returns whether a row changed; an unchanged value writes nothing. */
+export async function noteLeader(db: D1Database, memberId: number, value: boolean): Promise<boolean> {
+  const v = value ? 1 : 0;
+  const r = await db
+    .prepare("UPDATE members SET is_leader = ? WHERE id = ? AND (is_leader IS NULL OR is_leader != ?)")
+    .bind(v, memberId, v)
+    .run();
+  return r.meta.changes > 0;
 }
 
 export async function getMember(db: D1Database, groupId: number, discordUserId: string): Promise<Member | null> {

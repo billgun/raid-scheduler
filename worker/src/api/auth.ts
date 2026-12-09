@@ -1,7 +1,7 @@
 ﻿import type { MiddlewareHandler } from "hono";
 import type { Env } from "../env";
 import type { Group } from "../db/groups";
-import { getAuthedMember, type Member } from "../db/members";
+import { getAuthedMember, noteLeader, type Member } from "../db/members";
 import { bearerToken, getSessionByToken, touchSession, type Session } from "../db/sessions";
 import type { DiscordApi } from "../discord/rest";
 
@@ -57,4 +57,16 @@ export const requireMember = (now: () => number = Date.now): MiddlewareHandler<A
 export async function isLeader(discord: DiscordApi, member: AuthedMember): Promise<boolean> {
   const roles = await discord.getMemberRoles(member.group.guildId, member.discordUserId);
   return roles !== null && roles.includes(member.group.leaderRoleId);
+}
+
+/**
+ * The live leader check, also keeping the display-only cache fresh. null = Discord could not say (e.g. the user
+ * left the server): nothing is written. Authorization must treat null as not a leader.
+ */
+export async function liveLeader(discord: DiscordApi, db: D1Database, member: AuthedMember): Promise<boolean | null> {
+  const roles = await discord.getMemberRoles(member.group.guildId, member.discordUserId);
+  if (roles === null) return null;
+  const leader = roles.includes(member.group.leaderRoleId);
+  await noteLeader(db, member.id, leader);
+  return leader;
 }

@@ -25,7 +25,7 @@ describe("availability + week", () => {
     const w = await week(key, now, now + 24);
     expect(w.mine).toEqual([now + 1, now + 3]);
     expect(w.me).toBeTypeOf("number");
-    expect(w.members).toEqual([{ id: w.me, displayName: "Alex" }]);
+    expect(w.members).toEqual([{ id: w.me, displayName: "Alex", isLeader: false }]);
   });
 
   it("a second member's slots appear under availability[slot]", async () => {
@@ -133,5 +133,17 @@ describe("availability + week", () => {
     ]);
     expect(w.raids[0]).toMatchObject({ title: "T", dutyName: "D" });
   });
-});
 
+  it("members carry the cached leader flag: true after a live check by a leader, false for one never checked", async () => {
+    const discord = fakeDiscord({ roles: { lw1: ["leaderRole"] } });
+    const lapp = createApp({ discord, verify: allowAll });
+    const lreq = (path: string, key: string) =>
+      lapp.fetch(new Request(`https://worker.test${path}`, { headers: authHeaders(key) }), env);
+    const k1 = await registerKey(lapp, env, "glw", "lw1", "Lead");
+    const k2 = await registerKey(lapp, env, "glw", "lw2", "Plain");
+    await lreq("/api/me", k1); // live check writes the flag
+    const w = await (await lreq(`/api/week?from=${now}&to=${now + 2}`, k2)).json<any>();
+    const byName = Object.fromEntries(w.members.map((m: any) => [m.displayName, m.isLeader]));
+    expect(byName).toEqual({ Lead: true, Plain: false });
+  });
+});

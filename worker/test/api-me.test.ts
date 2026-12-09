@@ -1,6 +1,8 @@
 import { env } from "cloudflare:test";
 import { describe, it, expect } from "vitest";
 import { createApp } from "../src/app";
+import { getAuthedMember, getMember } from "../src/db/members";
+import { liveLeader } from "../src/api/auth";
 import { allowAll, fakeDiscord, authHeaders, registerKey, signedInteraction, slash } from "./fakes";
 
 const get = (app: ReturnType<typeof createApp>, path: string, key?: string) =>
@@ -59,5 +61,26 @@ describe("GET /api/me notification settings", () => {
     await app.fetch(signedInteraction(slash("notify", { guildId: "gn-me", userId: "u1", options: { dm: "off" } })), env);
     me = await (await get(app, "/api/me", key)).json<any>();
     expect([me.notifyChannel, me.notifyDm]).toEqual([true, false]);
+  });
+});
+
+describe("liveLeader", () => {
+  it("returns null and writes nothing when the user is not in the guild", async () => {
+    const discord = fakeDiscord({ roles: { ll1: null } });
+    const app = createApp({ discord, verify: allowAll });
+    await registerKey(app, env, "gll", "ll1");
+    const g = await env.DB.prepare("SELECT id FROM groups WHERE guild_id = ?").bind("gll").first<{ id: number }>();
+    const member = await getAuthedMember(env.DB, g!.id, "ll1");
+    expect(await liveLeader(discord, env.DB, member!)).toBeNull();
+    expect((await getMember(env.DB, g!.id, "ll1"))!.isLeader).toBeNull();
+  });
+  it("returns true and caches it for a leader", async () => {
+    const discord = fakeDiscord({ roles: { ll2: ["leaderRole"] } });
+    const app = createApp({ discord, verify: allowAll });
+    await registerKey(app, env, "gll2", "ll2");
+    const g = await env.DB.prepare("SELECT id FROM groups WHERE guild_id = ?").bind("gll2").first<{ id: number }>();
+    const member = await getAuthedMember(env.DB, g!.id, "ll2");
+    expect(await liveLeader(discord, env.DB, member!)).toBe(true);
+    expect((await getMember(env.DB, g!.id, "ll2"))!.isLeader).toBe(true);
   });
 });

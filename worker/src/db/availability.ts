@@ -31,7 +31,7 @@ export async function replaceAvailability(
 
 export type Week = {
   me: number;
-  members: { id: number; displayName: string }[];
+  members: { id: number; displayName: string; isLeader: boolean }[];
   mine: number[];
   availability: Record<string, number[]>;
   raids: RaidSummary[];
@@ -65,7 +65,7 @@ export async function getWeek(
   }
   return {
     me: memberId,
-    members: members.map((m) => ({ id: m.id, displayName: m.displayName })),
+    members: members.map((m) => ({ id: m.id, displayName: m.displayName, isLeader: m.isLeader === true })),
     mine,
     availability,
     raids,
